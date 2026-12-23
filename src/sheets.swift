@@ -37,12 +37,9 @@ struct ProjectPicker: View {
     @Binding var path:String
     var emptyTitle = "未关联"
     @State private var open = false
-    @State private var query = ""
-    @FocusState private var searching:Bool
 
     var body:some View {
         Button {
-            query = ""
             open = true
         } label: {
             HStack {
@@ -53,29 +50,41 @@ struct ProjectPicker: View {
             }.contentShape(Rectangle())
         }
         .popover(isPresented:$open) {
-            let matches = book.projectPaths(matching:query)
-            VStack(spacing:8) {
-                TextField("搜索项目、别名或路径",text:$query)
-                    .textFieldStyle(.roundedBorder).focused($searching)
-                    .onAppear { searching = true }
-                    .onExitCommand { open = false }
-                    .onSubmit { if let first = matches.first { choose(first) } }
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:0) {
-                        if query.clean.isEmpty { row("") }
-                        ForEach(matches,id:\.self) { row($0) }
-                        if matches.isEmpty && !query.clean.isEmpty {
-                            Text("没有匹配的项目").foregroundStyle(.secondary).padding(8)
-                        }
-                    }
-                }.frame(height:256)
-            }.padding(16).frame(width:400)
+            ProjectSearch(book:book,path:path,emptyTitle:emptyTitle) { value in
+                if path != value { path = value }
+                open = false
+            }
         }
     }
+}
 
-    private func choose(_ value:String) {
-        if path != value { path = value }
-        open = false
+private struct ProjectSearch: View {
+    let book:Notebook
+    let path:String
+    let emptyTitle:String
+    let choose:(String) -> Void
+    @State private var query = ""
+    @FocusState private var searching:Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body:some View {
+        let matches = book.projectPaths(matching:query)
+        VStack(spacing:8) {
+            TextField("搜索项目、别名或路径",text:$query)
+                .textFieldStyle(.roundedBorder).focused($searching)
+                .onAppear { searching = true }
+                .onExitCommand { dismiss() }
+                .onSubmit { if let first = matches.first { choose(first) } }
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:0) {
+                    if query.clean.isEmpty && !emptyTitle.isEmpty { row("") }
+                    ForEach(matches,id:\.self) { row($0) }
+                    if matches.isEmpty && (!query.clean.isEmpty || emptyTitle.isEmpty) {
+                        Text("没有匹配的项目").foregroundStyle(.secondary).padding(8)
+                    }
+                }
+            }.frame(height:256)
+        }.padding(16).frame(width:400)
     }
 
     private func row(_ value:String) -> some View {
@@ -124,7 +133,7 @@ struct SettingsView: View {
                     Button("完成") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.borderedProminent)
                 }
             }
-        }.padding(24).frame(width:608,height:456)
+        }.padding(24).frame(width:608,height:472)
     }
 }
 
@@ -134,44 +143,65 @@ private struct RoleSettings: View {
     @State private var roles:[RolePreset] = []
     @State private var selected:UUID?
     @State private var deleting = false
+    @State private var choosingProject = false
     @FocusState private var naming:Bool
 
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
             HStack(spacing:16) {
                 Text("按项目配置").font(.headline)
-                ProjectPicker(book:desk.book,path:$path,emptyTitle:"默认角色")
+                ProjectPicker(book:desk.book,path:$path,emptyTitle:"通用")
                 Text("仅保存预设，暂不用于发送").font(.caption).foregroundStyle(.secondary)
             }
             HStack(alignment:.top,spacing:16) {
                 VStack(spacing:8) {
-                    List(roles,selection:$selected) { role in
-                        Text(role.name.clean.isEmpty ? "未命名角色" : role.name).lineLimit(1).tag(role.id)
-                    }.listStyle(.bordered)
-                    if !path.isEmpty {
-                        HStack(spacing:8) {
-                            Button {
-                                let new = RolePreset(name:"新角色",prompt:"")
-                                roles.append(new)
-                                selected = new.id
-                                save()
-                                DispatchQueue.main.async { naming = true }
-                            } label: { Image(systemName:"plus") }.accessibilityLabel("新增角色")
-                            Button { deleting = true } label: { Image(systemName:"minus") }
-                                .disabled(selected == nil).accessibilityLabel("删除角色")
-                            Spacer()
+                    ScrollViewReader { reader in
+                        ScrollView {
+                            VStack(spacing:8) {
+                                ForEach(roles) { role in
+                                    let active = selected == role.id
+                                    Button { selected = role.id } label: {
+                                        Text(role.name.clean.isEmpty ? "未命名角色" : role.name)
+                                            .lineLimit(1).padding(.horizontal,16)
+                                            .frame(maxWidth:.infinity).frame(height:40)
+                                            .background(active ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.045),in:NoteOutline())
+                                            .contentShape(Rectangle())
+                                    }.buttonStyle(.plain).id(role.id).help(role.name)
+                                        .accessibilityAddTraits(active ? .isSelected : [])
+                                }
+                            }
+                        }
+                        .onChange(of:selected) { if let selected { reader.scrollTo(selected) } }
+                    }
+                    Button {
+                        if path.isEmpty { choosingProject = true }
+                        else { addRole() }
+                    } label: {
+                        Label("新增角色",systemImage:"plus")
+                            .frame(maxWidth:.infinity).frame(height:40)
+                            .background(Color.accentColor.opacity(0.07),in:NoteOutline())
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
+                    .popover(isPresented:$choosingProject) {
+                        ProjectSearch(book:desk.book,path:path,emptyTitle:"") { project in
+                            path = project
                         }
                     }
-                }.frame(width:160)
+                }.font(.headline).frame(width:160)
                 if let index = roles.firstIndex(where:{ $0.id == selected }) {
                     VStack(alignment:.leading,spacing:8) {
                         if path.isEmpty {
-                            Text(roles[index].name).font(.headline)
+                            Text(roles[index].name).font(.headline).frame(height:24)
                         } else {
-                            TextField("角色名称",text:field(roles[index].id,\.name))
-                                .textFieldStyle(.roundedBorder).focused($naming)
+                            HStack(spacing:8) {
+                                TextField("角色名称",text:field(roles[index].id,\.name))
+                                    .textFieldStyle(.roundedBorder).focused($naming)
+                                Button { deleting = true } label: { Image(systemName:"trash") }
+                                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                                    .help("删除角色").accessibilityLabel("删除角色")
+                            }.frame(height:24)
                         }
-                        Editor(text:field(roles[index].id,\.prompt),height:208,label:"角色提示词")
+                        Editor(text:field(roles[index].id,\.prompt),height:248,label:"角色提示词")
                     }
                     .alert("删除“\(roles[index].name)”？",isPresented:$deleting) {
                         Button("取消",role:.cancel) {}
@@ -182,14 +212,26 @@ private struct RoleSettings: View {
                         }
                     } message: { Text("将从当前项目移除这个角色及其提示词。") }
                 } else {
-                    Text(roles.isEmpty ? "点＋添加项目角色" : "选择角色").foregroundStyle(.secondary)
+                    Text(roles.isEmpty ? "点击新增角色" : "选择角色").foregroundStyle(.secondary)
                         .frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
-            }.frame(height:264)
+            }.frame(height:280)
         }.onChange(of:path,initial:true) {
             roles = desk.book.presets(for:path)
             selected = roles.first?.id
+            if choosingProject {
+                choosingProject = false
+                addRole()
+            }
         }
+    }
+
+    private func addRole() {
+        let new = RolePreset(name:"新角色",prompt:"")
+        roles.append(new)
+        selected = new.id
+        save()
+        DispatchQueue.main.async { naming = true }
     }
 
     private func field(_ id:UUID,_ key:WritableKeyPath<RolePreset,String>) -> Binding<String> {

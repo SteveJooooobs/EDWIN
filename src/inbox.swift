@@ -241,10 +241,11 @@ private struct InboxColumn: View {
             if folded { foldedDays.remove(day.id) } else { foldedDays.insert(day.id) }
         } label: {
             HStack(spacing:8) {
-                Image(systemName:folded ? "chevron.right" : "chevron.down").font(.caption.bold()).frame(width:8)
-                Text(title).font(.headline)
+                Text(title).font(.system(size:15,weight:.bold))
                 Spacer()
                 Text("\(day.count) 项").foregroundStyle(.secondary).font(.caption)
+                Image(systemName:folded ? "chevron.right" : "chevron.down")
+                    .font(.caption.bold()).foregroundStyle(.secondary).frame(width:8)
             }.frame(minHeight:24).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityValue(folded ? "已收起" : "已展开")
     }
@@ -256,7 +257,7 @@ private struct InboxColumn: View {
                     Text(batch.heading).font(.headline).lineLimit(1).help(batch.heading)
                     Spacer(minLength:0)
                     Text("\(batch.tasks.count) 项").font(.caption).foregroundStyle(.secondary)
-                }.frame(height:24)
+                }.frame(height:24).padding(.leading,16)
                 VStack(spacing:8) {
                     ForEach(batch.tasks) { item in card(item,heading:item.heading) }
                 }.padding(.leading,8).overlay(alignment:.leading) { Color(nsColor:.separatorColor).frame(width:1) }
@@ -304,7 +305,7 @@ private struct InboxColumn: View {
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
                 .help("更多操作").accessibilityLabel("更多操作").accessibilityValue(item.category.rawValue)
         }
-        .frame(height:77).padding(.trailing,8)
+        .frame(height:96).padding(.trailing,8)
         .padding(.leading,24)
         .background(active ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.045),in:NoteOutline())
     }
@@ -328,8 +329,9 @@ private struct InboxColumn: View {
                 }
             }.font(.system(size:16,weight:.semibold))
             if !item.text.clean.isEmpty && item.text.clean.trimmingCharacters(in:.punctuationCharacters) != heading.trimmingCharacters(in:.punctuationCharacters) {
-                Text(item.text.clean).font(.callout).foregroundStyle(Color.primary.opacity(0.70))
+                Text(item.text.clean).font(.callout).foregroundStyle(Color.primary.opacity(0.56))
                     .multilineTextAlignment(.leading).lineLimit(2).fixedSize(horizontal:false,vertical:true)
+                    .padding(.vertical,8)
             }
             Spacer(minLength:0)
             HStack(spacing:8) {
@@ -340,7 +342,7 @@ private struct InboxColumn: View {
                 Text(item.stage.title).fixedSize()
                     .foregroundStyle(item.stage == .review ? Color.accentColor : Color.secondary)
             }.font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth:.infinity,alignment:.leading).frame(height:64).contentShape(Rectangle())
+        }.frame(maxWidth:.infinity,alignment:.leading).frame(height:80).contentShape(Rectangle())
     }
 
     private func saveTitle(_ id:UUID) {

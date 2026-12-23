@@ -110,6 +110,10 @@ struct InterfaceCheck {
             target.cacheDisplay(in:target.bounds,to:bitmap)
             try bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/" + name + ".png"))
         }
+        store.update {
+            $0.items.append(Item(original:"明天确认布展时间",date:yesterday,text:"明天确认布展时间",stage:.inbox))
+        }
+        RunLoop.main.run(until:Date().addingTimeInterval(0.2))
         try snapshot("board")
         func mouse(_ type:NSEvent.EventType,_ x:CGFloat,_ y:CGFloat = 208) {
             let point = CGPoint(x:x,y:windows.inbox.contentView!.bounds.height-y)
@@ -233,7 +237,7 @@ struct InterfaceCheck {
                 RunLoop.main.run(until:Date().addingTimeInterval(0.12))
             }
         }
-        roleClick(224,76)
+        roleClick(104,364)
         RunLoop.main.run(until:Date().addingTimeInterval(0.4))
         guard let search = app.windows.filter({ $0.isVisible && $0 !== windows.inbox })
             .compactMap({ $0.firstResponder as? NSTextView }).first(where:{ $0.isFieldEditor })
@@ -242,7 +246,6 @@ struct InterfaceCheck {
         RunLoop.main.run(until:Date().addingTimeInterval(0.15))
         search.insertNewline(nil)
         RunLoop.main.run(until:Date().addingTimeInterval(0.35))
-        roleClick(40,357)
         let presets = store.book.projects[folder.path]?.presets
         precondition(presets?.count == 5 && store.book.rules.count == 4,"新增角色独立保存到所选项目")
         guard let field = roleWindow.firstResponder as? NSTextView, field.isFieldEditor else { fatalError("新增后没有聚焦角色名") }
@@ -251,7 +254,12 @@ struct InterfaceCheck {
         RunLoop.main.run(until:Date().addingTimeInterval(0.1))
         let saved = try storage.load()
         precondition(saved.projects[folder.path]?.presets?.last?.name == "设计师")
-        print("通过 搜索别名、回车选择项目、新增并命名项目角色")
+        roleClick(104,364)
+        let more = try storage.load()
+        precondition(more.projects[folder.path]?.presets?.count == 6 && more.rules.count == 4)
+        roleView.cacheDisplay(in:roleView.bounds,to:roleRep)
+        try roleRep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/project-roles.png"))
+        print("通过 通用下点击新增、搜索项目、新建改名、同项目继续新增")
         let shortcuts = NSHostingController(rootView:ShortcutSettings(manager:store.shortcuts)
             .frame(width:560,height:360).padding(24).background(Color(nsColor:.windowBackgroundColor)))
         let preferences = NSWindow(contentViewController:shortcuts)
