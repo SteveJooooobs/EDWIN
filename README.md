@@ -2,7 +2,9 @@
 
 EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先用一句话记下任务、点子或想法。等有时间再打开收件箱，决定哪些要自己做，哪些交给 Codex，哪些先放着。
 
-**当前版本 [0.2.6](VERSION)** · macOS 本地应用 · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
+**当前版本 [0.2.6](VERSION)** · [下载 Mac 安装包](https://github.com/SteveJooooobs/EDWIN/releases/latest) · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
+
+下载适合本机处理器的 DMG，打开后把 EDWIN 拖入「应用程序」。更新时先退出 EDWIN。当前试用版面向 Apple 芯片的 Mac，要求 macOS 14 或更高版本，采用本地临时签名，未经 Apple 公证。
 
 ## 从记下来到做完
 
@@ -56,3 +58,5 @@ EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先�
 ## 版本管理
 
 [VERSION](VERSION) 记录当前版本号，[更新记录](docs/project/version_history.md) 说明各版改动。构建时二者会写入应用包。本地 Git 从 `v0.2.0` 开始保留版本标签，源码、测试和文档纳入管理，构建产物、个人数据及日志不入库。
+
+从 v0.2.6 开始，每版在 [GitHub Releases](https://github.com/SteveJooooobs/EDWIN/releases) 提供 DMG 和 SHA-256。维护者在 Mac 上完成版本提交、测试和本地标签后，使用已登录的 GitHub CLI 运行 `bash deploy/release.sh --publish`。该命令从标签构建并挂载检验安装包，推送主分支和版本标签，发布更新说明与 DMG，再下载比对。去掉 `--publish` 可只做本机打包验证。
