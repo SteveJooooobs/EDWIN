@@ -13,6 +13,10 @@ final class Desk: ObservableObject {
     @Published var selection: UUID?
     @Published var error = ""
     @Published var refreshing = false
+    let connections = Connections()
+    let updater = AppUpdate()
+    var hasQuickDraft:() -> Bool = { false }
+    var hasCommentDraft = false
     let shortcuts = ShortcutManager()
     var onQuick: () -> Void = {}
     private let storage: Storage
@@ -30,6 +34,7 @@ final class Desk: ObservableObject {
     }
 
     func start() {
+        connections.scan()
         refresh()
         for item in book.items.reversed() where item.stage == .sorting { organize(item) }
         var seen = Set<UUID>()

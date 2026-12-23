@@ -520,6 +520,8 @@ struct Detail: View {
             }
             HStack(alignment:.bottom,spacing:8) {
                 Editor(text:$draft,height:64,label:"评论内容")
+                    .onChange(of:draft) { _,text in desk.hasCommentDraft = !text.isEmpty }
+                    .onDisappear { desk.hasCommentDraft = false }
                 Button("添加评论") {
                     let comment = Comment(text:draft.clean)
                     if desk.edit(item.id,{ $0.comments = ($0.comments ?? []) + [comment] }) {
@@ -556,11 +558,11 @@ struct Detail: View {
                     desk.edit(item.id) { $0.target = value; $0.thread = "" }
                 })) {
                     ForEach(Destination.allCases,id:\.self) { target in
-                        Text(target.rawValue + (target.copyOnly ? "（手动转发）" : "")).tag(target)
+                        Text((target == .deepSeek ? "DSH · DeepSeek Harness" : target.rawValue) + (target.copyOnly ? "（手动转发）" : "")).tag(target)
                     }
                 }.labelsHidden()
             }
-            if !item.target.copyOnly {
+            if item.target.usesSessions {
                 GridRow {
                     Text("会话")
                     if item.target == .codex && item.dispatching {

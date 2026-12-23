@@ -33,12 +33,18 @@ struct Bridge {
     private var directories: [String] {
         let nvm = home.appendingPathComponent(".nvm/versions/node")
         let versions = (try? FileManager.default.contentsOfDirectory(atPath:nvm.path)) ?? []
-        return [home.path + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+        let bundled = ["/Applications",home.path + "/Applications"].flatMap { root in
+            LocalAgent.allCases.filter { !$0.bundle.isEmpty }.map {
+                URL(fileURLWithPath:root + "/" + $0.bundle + "/" + $0.bundledCLI).deletingLastPathComponent().path
+            }
+        }
+        return [home.path + "/Library/Application Support/PersonalWorkbench/bin",home.path + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
             + versions.sorted { $0.localizedStandardCompare($1) == .orderedDescending }.map { nvm.path + "/" + $0 + "/bin" }
-            + ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS", "/Applications/Orca.app/Contents/Resources/bin", "/usr/bin","/bin","/usr/sbin","/sbin"]
+            + bundled + ["/Applications/Codex.app/Contents/Resources","/usr/bin","/bin","/usr/sbin","/sbin"]
+            + (ProcessInfo.processInfo.environment["PATH"] ?? "").components(separatedBy:":").filter { $0.hasPrefix("/") }
     }
 
-    private func process(_ command:String,_ arguments:[String],cwd:URL?) -> Process? {
+    func process(_ command:String,_ arguments:[String],cwd:URL?) -> Process? {
         let dirs = directories
         guard let path = dirs.map({ $0 + "/" + command }).first(where:FileManager.default.isExecutableFile(atPath:)) else { return nil }
         let task = Process()
@@ -46,16 +52,20 @@ struct Bridge {
         task.arguments = arguments
         task.currentDirectoryURL = cwd ?? FileManager.default.temporaryDirectory
         var env = ProcessInfo.processInfo.environment
-        env["PATH"] = dirs.joined(separator:":") + ":" + (env["PATH"] ?? "")
+        env["PATH"] = dirs.joined(separator:":")
+        if command == "claude",arguments.first == "-p" {
+            env["CLAUDE_CODE_MAX_RETRIES"] = "0"
+        }
         task.environment = env
         return task
     }
 
-    private func run(_ command:String,_ arguments:[String],input:String = "",cwd:URL? = nil,timeout:Double = 20) -> (output:String,code:Int32)? {
+    func run(_ command:String,_ arguments:[String],input:String = "",cwd:URL? = nil,timeout:Double = 20,diagnostics:Bool = false) -> (output:String,code:Int32)? {
         guard let task = process(command,arguments,cwd:cwd) else { return nil }
         let out = Pipe()
         task.standardOutput = out
-        task.standardError = FileHandle.nullDevice
+        let errors = diagnostics ? Pipe() : nil
+        if let errors { task.standardError = errors } else { task.standardError = FileHandle.nullDevice }
         let pipe = Pipe()
         task.standardInput = pipe
         do { try task.run() } catch {
@@ -69,13 +79,23 @@ struct Bridge {
             try? pipe.fileHandleForWriting.write(contentsOf:Data(input.utf8))
             try? pipe.fileHandleForWriting.close()
         }
+        // 诊断和正文分别排空，成功时只把正文写回任务。
+        let diagnostic = NSMutableData()
+        let drain = DispatchGroup()
+        if let errors {
+            DispatchQueue.global().async(group:drain) {
+                diagnostic.append(errors.fileHandleForReading.readDataToEndOfFile())
+            }
+        }
         let bytes = out.fileHandleForReading.readDataToEndOfFile()
+        drain.wait()
         task.waitUntilExit()
         log.info("命令结束 \(command) · \(task.terminationStatus)")
-        return (String(decoding:bytes, as:UTF8.self), task.terminationStatus)
+        let result = task.terminationStatus == 0 ? bytes : bytes + (diagnostic as Data)
+        return (String(decoding:result, as:UTF8.self), task.terminationStatus)
     }
 
-    private func orca(_ args: [String], timeout: Double = 10) -> Object? {
+    func orca(_ args: [String], timeout: Double = 10) -> Object? {
         guard let value = run("orca", args + ["--environment","local","--json"], timeout:timeout),
               let response = try? JSONSerialization.jsonObject(with:Data(value.output.utf8)) as? Object,
               response["ok"] as? Bool == true else { return nil }
@@ -217,11 +237,12 @@ struct Bridge {
     }
 
     func send(_ item: Item, _ body: String, onReceipt:@escaping (String) -> Void = { _ in }, onActivity:@escaping (String) -> Void = { _ in }) -> Outcome {
+        if item.target == .claudeCode || item.target == .deepSeek { return single(item,body) }
         if item.target == .orca {
             guard catalog().canResume(item) else { return .failed("Orca 会话不可用，请重新选择") }
             let id = "orca_session_id:" + item.thread
             guard let receipt = orca(["agent","send",id,"--text",body]) else { return .unknown("未取得 Orca 回执，请先核对会话") }
-            let request = receipt["requestId"] as? String ?? ""
+            let request = (receipt["receipt"] as? Object ?? receipt)["requestId"] as? String ?? ""
             guard !request.isEmpty else { return .unknown("请在 Orca 确认消息是否送达") }
             onReceipt(request)
             let status = orca(["agent","wait",request,"--timeout","300"],timeout:310)

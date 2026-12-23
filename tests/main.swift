@@ -206,3 +206,17 @@ let sent = String(decoding:commands.fileHandleForReading.readDataToEndOfFile(),a
 check(sent.contains("projectId") && sent.contains("read-only") && sent.contains("EDWIN · demo · 新建演示"),"新会话关联项目、名称及只读角色")
 check(received == exampleID && activities.contains("正在执行命令") && activities.contains("已执行命令") && !activities.joined().contains("不展示"),"实时会话编号、进度及正文隔离")
 if case .reply("已完成",exampleID) = response { print("通过 同一会话和轮次的最终回复") } else { fatalError("回执错误") }
+
+check(Destination.claude.copyOnly && Destination.dsh.copyOnly && Destination.manual.copyOnly,"已有手动交接保留确认方式")
+for target in [Destination.deepSeek,.claudeCode] {
+    check(!target.copyOnly && !target.usesSessions,"本机单次交接不借用已有会话")
+    let item = Item(original:"",text:"",path:folder.path,target:target,thread:"其他会话")
+    if case .failed = bridge.send(item,"虚构消息") {} else { fatalError("单次交接不能沿用会话") }
+}
+if case .reply("已收到","") = Bridge.singleResult((#"{"result":"已收到","is_error":false}"#,0),claude:true) {} else { fatalError("Claude Code 回复无效") }
+if case .reply("已收到","") = Bridge.singleResult(("已收到\n",0),claude:false) {} else { fatalError("DSH 回复无效") }
+for (text,claude) in [("dsh: MISSING_CREDENTIAL",false),(#"{"result":"401","is_error":true}"#,true)] {
+    if case .failed(let error) = Bridge.singleResult((text,1),claude:claude) {
+        check(error == AgentStatus.rejected.rawValue,"授权失败不保存服务端诊断")
+    } else { fatalError("未识别授权失败") }
+}

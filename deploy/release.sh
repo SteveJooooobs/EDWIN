@@ -11,7 +11,7 @@ fail() { echo "$1" >&2; exit 1; }
 [[ $(git remote get-url --push origin) == "https://github.com/$repo.git" ]] || fail "请核对 EDWIN 的远端仓库。"
 [[ $(git show "$tag:VERSION") == "$version" ]] || fail "请核对本地标签 $tag 和 VERSION。"
 git merge-base --is-ancestor "$tag" HEAD || fail "版本标签尚未合入 main。"
-git diff --quiet "$tag" -- VERSION src deploy/{application.swift,build.sh,icon.swift,Info.plist} docs/project/version_history.md ||
+git diff --quiet "$tag" -- VERSION src deploy/{application.swift,build.sh,icon.swift,sign.swift,Info.plist} docs/project/version_history.md ||
     fail "应用源码或更新记录与 $tag 不一致。"
 
 work=$(mktemp -d)
@@ -55,6 +55,8 @@ echo "安装包验证通过 · dist/$name"
 awk -v v="$version" '/^## / { if (found) exit; found=($2==v); next } found {print}' \
     "$work/source/docs/project/version_history.md" > "$work/notes.md"
 [[ -s "$work/notes.md" ]] || fail "未找到 $version 的更新记录。"
+key=$(awk '/static let publicKey =/ {print $5}' "$work/source/src/installer.swift" | tr -d '"')
+signature=$(swift "$work/source/deploy/sign.swift" "dist/$name" "$key")
 cat >> "$work/notes.md" <<EOF
 
 ### Mac 安装
@@ -63,6 +65,10 @@ cat >> "$work/notes.md" <<EOF
 此试用版采用本地临时签名，未经 Apple 公证，首次打开时 macOS 可能会阻止运行。
 
 SHA-256 · \`$(shasum -a 256 "dist/$name" | cut -d ' ' -f1)\`
+
+<!--
+EDWIN-Signature $signature
+-->
 EOF
 gh auth status --hostname github.com --active >/dev/null 2>&1 || fail "请先登录 GitHub CLI。"
 git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --atomic origin main "refs/tags/$tag"

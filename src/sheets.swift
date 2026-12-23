@@ -18,6 +18,8 @@ struct PreviewView: View {
             } else if item.target == .orca {
                 if session?.path.isEmpty == true { Text("此聊天未关联项目，请核对工作区。").bold() }
                 Text("沿用 Orca 会话的执行权限，可能修改文件。").foregroundStyle(.secondary)
+            } else if !item.target.copyOnly {
+                Text(item.target == .claudeCode ? "单次发送，Claude Code 不使用工具。" : "单次发送，DSH 以只读模式运行。").foregroundStyle(.secondary)
             }
             Editor(text:$bodyText,height:320,label:"本次交接内容")
             HStack {
@@ -113,9 +115,13 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Picker("设置",selection:$tab) {
-                ForEach(["角色","提示词","快捷键"],id:\.self) { Text($0).tag($0) }
+                ForEach(["角色","提示词","快捷键","连接智能体","检查更新"],id:\.self) { Text($0).tag($0) }
             }.labelsHidden().pickerStyle(.segmented)
             switch tab {
+            case "连接智能体":
+                ConnectionSettings(connections:desk.connections)
+            case "检查更新":
+                UpdateSettings(update:desk.updater,desk:desk)
             case "快捷键":
                 ShortcutSettings(manager:desk.shortcuts)
             case "角色":

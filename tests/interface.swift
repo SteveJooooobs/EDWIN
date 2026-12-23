@@ -260,6 +260,16 @@ struct InterfaceCheck {
         roleView.cacheDisplay(in:roleView.bounds,to:roleRep)
         try roleRep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/project-roles.png"))
         print("通过 通用下点击新增、搜索项目、新建改名、同项目继续新增")
+        func snapshotSettings(_ name:String) throws {
+            RunLoop.main.run(until:Date().addingTimeInterval(0.6))
+            roleView.cacheDisplay(in:roleView.bounds,to:roleRep)
+            try roleRep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/" + name + ".png"))
+        }
+        roleClick(332,34)
+        try snapshotSettings("connections")
+        precondition(!store.connections.states.isEmpty || !store.connections.busy.isEmpty)
+        roleClick(424,34)
+        try snapshotSettings("updates")
         let shortcuts = NSHostingController(rootView:ShortcutSettings(manager:store.shortcuts)
             .frame(width:560,height:360).padding(24).background(Color(nsColor:.windowBackgroundColor)))
         let preferences = NSWindow(contentViewController:shortcuts)

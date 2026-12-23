@@ -2,9 +2,9 @@
 
 EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先用一句话记下任务、点子或想法。等有时间再打开收件箱，决定哪些要自己做，哪些交给 Codex，哪些先放着。
 
-**当前版本 [0.2.6](VERSION)** · [下载 Mac 安装包](https://github.com/SteveJooooobs/EDWIN/releases/latest) · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
+**当前版本 [0.2.7](VERSION)** · [下载 Mac 安装包](https://github.com/SteveJooooobs/EDWIN/releases/latest) · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
 
-下载适合本机处理器的 DMG，打开后把 EDWIN 拖入「应用程序」。更新时先退出 EDWIN。当前试用版面向 Apple 芯片的 Mac，要求 macOS 14 或更高版本，采用本地临时签名，未经 Apple 公证。
+下载适合本机处理器的 DMG，打开后把 EDWIN 拖入「应用程序」。从 0.2.7 起，在「设置 → 检查更新」点击「检查更新」，发现新版后可直接「安装并重启」。手动覆盖安装前先退出 EDWIN。当前试用版面向 Apple 芯片的 Mac，要求 macOS 14 或更高版本，采用本地临时签名，未经 Apple 公证。
 
 ## 从记下来到做完
 
@@ -42,15 +42,24 @@ EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先�
 
 选择接收方和会话，预览并修改本次内容，确认后发出。通用提示词在「设置 → 提示词」编辑。旧的设计要求、历史回复和角色预设不自动附加。在「设置 → 角色」中，“通用”显示基础角色。点左下角「新增角色」后选择项目，也可先选项目再新增。右侧可以改名、编辑提示词或删除项目角色。预设只保存在本机。
 
-直接发给 Codex 时，预览中会说明项目文件写入权限。点击「在 Codex 中打开会话」可直达当前或历史会话。新会话标题为「EDWIN · 目录名 · 事项摘要」。Orca 复用所选 Codex 聊天的权限，远程 Claude、DSH 和其他 Orca 会话使用复制交接。发送中断后在原会话核实，EDWIN 不自动重发。
+直接发给 Codex 时，预览中会说明项目文件写入权限。点击「在 Codex 中打开会话」可直达当前或历史会话。新会话标题为「EDWIN · 目录名 · 事项摘要」。Orca 复用所选 Codex 聊天的权限，本机 Claude Code 和 DSH 支持单次发送，前者停用工具，后者只读。远程 Claude、旧的 DSH 手动转发和其他 Orca 会话仍可复制交接。发送中断后在原会话核实，EDWIN 不自动重发。
 
 在最新结果或交接记录中点击蓝色链接即可打开。HTML 使用默认浏览器，其他文件按系统关联打开。悬停可查看路径，右键选“在 Finder 中显示”可定位文件。相对路径以当次交接的项目目录为准。
+
+## 连接智能体
+
+在「设置 → 连接智能体」查看 Codex、Claude Code、DSH 和 Orca。启动时只检测工具和账户，点击「重新检测」可刷新。测试模型时先预览固定测试消息，确认后才会发送，可能消耗少量额度。Orca 只检查本机服务和会话列表。
+
+- 缺少工具时点击「下载安装」。Codex 和 Claude Code 安装到 EDWIN 的应用支持目录，DSH 和 Orca 安装到用户的「应用程序」目录。
+- Codex 和 Claude Code 通过官方命令打开浏览器登录。若使用自定义模型服务，还要确认该服务的密钥有效。
+- DSH 点击「配置 → 打开模型配置页」，在浏览器的「模型」页为命令行配置凭据，返回后点「完成配置」再测试。桌面客户端和命令行可能使用不同的配置。
+- Orca 点击「打开」启动本机服务，发任务时选择已有的 Codex 聊天。
 
 ## 本机数据与构建
 
 - 使用 Apple 命令行开发工具和系统 SQLite。运行 `bash deploy/build.sh` 构建本机应用，优先使用本机可用的 macOS 26.5 SDK。程序按本机处理器架构生成。
 - `bash tests/run.sh` 验证相关逻辑，`bash deploy/build.sh --interface` 验证原生窗口，`bash deploy/build.sh --shortcuts` 验证快捷键设置。真实收发会消耗 Codex 额度，与日常检查分开运行。
-- 数据保存在 `~/Library/Application Support/PersonalWorkbench/inbox.sqlite`。重启后恢复待整理任务，分发中断需人工核实。无须额外服务器或 API 密钥。
+- 数据保存在 `~/Library/Application Support/PersonalWorkbench/inbox.sqlite`。重启后恢复待整理任务，分发中断需人工核实。各工具使用自己的登录或模型凭据。
 - 构建产物为 `dist/EDWIN.app`，安装位置为 `/Applications/EDWIN.app`。触发角由系统管理。
 - 若在线整理失败，请检查 Codex 登录状态及网络。反馈问题时给出时间、操作和脱敏后的错误提示。
 
@@ -60,3 +69,5 @@ EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先�
 [VERSION](VERSION) 记录当前版本号，[更新记录](docs/project/version_history.md) 说明各版改动。构建时二者会写入应用包。本地 Git 从 `v0.2.0` 开始保留版本标签，源码、测试和文档纳入管理，构建产物、个人数据及日志不入库。
 
 从 v0.2.6 开始，每版在 [GitHub Releases](https://github.com/SteveJooooobs/EDWIN/releases) 提供 DMG 和 SHA-256。维护者在 Mac 上完成版本提交、测试和本地标签后，使用已登录的 GitHub CLI 运行 `bash deploy/release.sh --publish`。该命令从标签构建并挂载检验安装包，推送主分支和版本标签，发布更新说明与 DMG，再下载比对。去掉 `--publish` 可只做本机打包验证。
+
+从 v0.2.7 起，发布脚本还会使用维护者本机的 `~/.config/edwin-release/signing.key` 为安装包签名。私钥只保存在发布机，换机发布时需安全迁移，不能提交到仓库。EDWIN 会核对 GitHub 文件摘要、内置公钥签名、应用标识、版本、平台和系统要求。安装前请保存随手记和评论草稿，等当前任务结束。

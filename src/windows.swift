@@ -37,6 +37,7 @@ final class Windows: NSObject, NSTextViewDelegate {
     init(store:Desk) {
         self.store = store
         super.init()
+        store.hasQuickDraft = { [weak self] in self?.input.string.isEmpty == false }
         inbox.title = Product.name
         inbox.isReleasedWhenClosed = false
         inbox.contentMinSize = NSSize(width:928,height:584)

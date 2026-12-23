@@ -38,6 +38,7 @@ final class Application: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification:Notification) {
+        windows?.store.connections.stopLogin()
         windows?.store.shortcuts.stop()
     }
 

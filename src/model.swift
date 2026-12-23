@@ -40,8 +40,9 @@ enum Role: String, Codable, CaseIterable {
     case manager = "项目经理", developer = "开发", tester = "测试", user = "用户"
 }
 enum Destination: String, Codable, CaseIterable {
-    case codex = "Codex", orca = "Orca · Codex", manual = "Orca", claude = "远程 Claude", dsh = "DSH"
-    var copyOnly: Bool { self != .codex && self != .orca }
+    case codex = "Codex", claudeCode = "Claude Code", deepSeek = "DeepSeek Harness", orca = "Orca · Codex", manual = "Orca", claude = "远程 Claude", dsh = "DSH"
+    var copyOnly: Bool { self == .manual || self == .claude || self == .dsh }
+    var usesSessions:Bool { self == .codex || self == .orca }
 }
 enum Priority: String, Codable, CaseIterable { case normal = "普通", urgent = "紧急", low = "稍后" }
 
