@@ -16,13 +16,25 @@ enum Kind: String, Codable, CaseIterable {
     }
 }
 
-enum Stage: String, Codable, CaseIterable {
+enum Stage: String, Codable {
+    case inbox = "待决定", review = "待验收", done = "已完成", paused = "搁置"
+    case sorting = "整理中"
+    static let manual: [Stage] = [.inbox,.review,.done,.paused]
+    var title:String { self == .inbox || self == .sorting ? "待办" : rawValue }
+
+    init(from decoder:Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        // 旧版把发送进度写在任务状态里，未完成的交接回到待办。
+        self = Stage(rawValue:value) ?? .inbox
+    }
+}
+
+enum Delivery: String, Codable {
     case sorting = "整理中", inbox = "待决定", sending = "发送中", waiting = "已接收"
     case received = "Codex 已接收", running = "执行中"
     case review = "待验收", failed = "发送失败", unknown = "待核实", paused = "搁置", done = "已完成"
-    var title:String { self == .inbox ? "待办" : rawValue }
+    var title:String { self == .review ? "已回复" : (self == .inbox ? "待办" : rawValue) }
     var dispatching: Bool { self == .sending || self == .received || self == .running }
-    var busy: Bool { self == .sorting || dispatching }
 }
 enum Role: String, Codable, CaseIterable {
     case manager = "项目经理", developer = "开发", tester = "测试", user = "用户"
@@ -33,7 +45,20 @@ enum Destination: String, Codable, CaseIterable {
 }
 enum Priority: String, Codable, CaseIterable { case normal = "普通", urgent = "紧急", low = "稍后" }
 
+struct RolePreset: Codable, Identifiable {
+    var id = UUID()
+    var name:String
+    var prompt:String
+}
+
+struct Comment: Codable, Identifiable {
+    var id = UUID()
+    var date = Date()
+    let text:String
+}
+
 struct Project: Codable {
+    var presets:[RolePreset]?
     var background = ""
     var owner = Destination.codex
     var thread = ""
@@ -48,7 +73,7 @@ struct Entry: Codable, Identifiable {
     let target: Destination
     var thread: String
     let body: String
-    var state: Stage
+    var state: Delivery
     var result = ""
     var receipt: String?
 }
@@ -65,7 +90,10 @@ struct Item: Codable, Identifiable {
     var target = Destination.codex
     var thread = ""
     var priority = Priority.normal
-    var ui = false
+    var ui:Bool?
+    var comments:[Comment]?
+    var dispatching:Bool { history.last?.state.dispatching == true }
+    var busy:Bool { stage == .sorting || dispatching }
     var offline = false
     var history: [Entry] = []
     var kind: Kind?
@@ -98,11 +126,6 @@ struct Item: Codable, Identifiable {
         target = project?.owner ?? .codex
         thread = project?.thread ?? ""
     }
-
-    mutating func record(_ content: String, stage: Stage) {
-        history.append(Entry(path: path, role: role, target: target, thread: thread, body: "", state: stage, result: content))
-        self.stage = stage
-    }
 }
 
 struct Arrangement:Decodable {
@@ -113,7 +136,6 @@ struct Arrangement:Decodable {
 struct Part: Codable {
     let text: String
     let project: String
-    let ui: Bool
     var kind: Kind?
     var title:String?
 }
@@ -126,13 +148,26 @@ struct Notebook: Codable {
     var items: [Item] = []
     var projects: [String: Project] = [:]
     var common = ""
-    var design = "先明确用户目标与操作路径。主操作清晰，低频设置按需展开，去掉重复提示。16 列栅格，同列左对齐，间距按 8 的倍数。保留可访问名称和危险操作后果。按真实场景检查易用性。"
+    var design:String?
     var rules: [Role:String] = [
         .manager: "梳理用户反馈，区分已知事实和待确认问题，给出开发任务及验收条件。",
         .developer: "落实需求，验证关键路径，回填修改记录和待测项。",
         .tester: "根据修正记录和验收条件复测，说明步骤、结果与遗留问题，不改代码。",
         .user: "从实际使用者视角试用，指出看不懂、操作费力或不符合场景的地方，不改代码。"
     ]
+
+    func presets(for path:String) -> [RolePreset] {
+        if let saved = projects[path]?.presets { return saved }
+        return Role.allCases.map { RolePreset(name:$0.rawValue,prompt:rules[$0] ?? "") }
+    }
+
+    func projectPaths(matching text:String) -> [String] {
+        let needle = text.clean
+        return projects.keys.filter { path in
+            needle.isEmpty || path.localizedCaseInsensitiveContains(needle) ||
+                projects[path]?.alias.localizedCaseInsensitiveContains(needle) == true
+        }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
 
     mutating func capture(_ raw: String) -> UUID? {
         guard !raw.clean.isEmpty else { return nil }
@@ -162,21 +197,20 @@ struct Notebook: Codable {
             of:#"[。！？!?，,]\s*(?=这(?:个)?是|我(?:又|突然)?有(?:一个|个)|我(?:突然)?想到(?:一个|个))"#,
             with:"\n",options:.regularExpression)
         let fallback = segments.components(separatedBy: CharacterSet(charactersIn:"；;\n"))
-            .map(\.clean).filter { !$0.isEmpty }.map { Part(text:$0, project:"", ui:false) }
-        let tasks = valid.isEmpty ? (fallback.isEmpty ? [Part(text:original.original, project:"", ui:false)] : fallback) : valid
+            .map(\.clean).filter { !$0.isEmpty }.map { Part(text:$0, project:"") }
+        let tasks = valid.isEmpty ? (fallback.isEmpty ? [Part(text:original.original, project:"")] : fallback) : valid
         let cues = fallback.map { Kind.introduction($0.text) }
         let explicit = Set(cues.compactMap { $0 })
         let shared:Kind? = explicit.isEmpty ? .task : (explicit.count == 1 ? cues.first ?? nil : nil)
         let replacements = tasks.enumerated().map { offset, part in
             var item = original
-            if offset > 0 { item.id = UUID() }
+            if offset > 0 { item.id = UUID(); item.comments = nil }
             item.text = part.text.clean
             if offset > 0 { item.customTitle = nil }
             if offset > 0 || original.title == nil { item.title = part.title?.clean }
             item.setCaptureTitle(captureTitle)
             let intro = cues.count == tasks.count ? cues[offset] : nil
             item.kind = original.kind ?? intro ?? shared ?? part.kind ?? .task
-            item.ui = part.ui
             item.stage = .inbox
             item.offline = valid.isEmpty
             let path = match(part.project)
@@ -186,31 +220,27 @@ struct Notebook: Codable {
         items.replaceSubrange(index...index, with: replacements)
     }
 
-    func prompt(_ item: Item) -> String {
-        let project = projects[item.path]
-        var lines = ["角色 · " + item.role.rawValue, rules[item.role] ?? "", common]
-        if !item.path.isEmpty { lines += ["项目 · " + item.path, project?.background ?? ""] }
-        if item.ui && item.role != .tester { lines.append("产品设计要求\n" + design) }
+    func prompt(_ item:Item, selected:Set<UUID> = []) -> String {
+        var lines = [common]
+        if !item.path.isEmpty { lines += ["项目 · " + item.path, projects[item.path]?.background ?? ""] }
         lines.append("当前任务\n" + item.text)
-        let previous = item.history.filter { $0.path == item.path && !$0.result.isEmpty && $0.state == .review }.suffix(4)
-        if !previous.isEmpty {
-            lines.append("相关交接记录\n" + previous.map { $0.role.rawValue + " · " + $0.result }.joined(separator:"\n"))
+        let comments = (item.comments ?? []).filter { selected.contains($0.id) }
+        if !comments.isEmpty {
+            lines.append("评论\n" + comments.map(\.text).joined(separator:"\n\n"))
         }
         return lines.filter { !$0.clean.isEmpty }.joined(separator:"\n\n")
     }
 
     mutating func begin(_ id: UUID, body: String) {
-        guard let i = items.firstIndex(where: { $0.id == id && !$0.stage.busy }) else { return }
+        guard let i = items.firstIndex(where: { $0.id == id && !$0.busy }) else { return }
         let item = items[i]
         items[i].history.append(Entry(path:item.path, role:item.role, target:item.target, thread:item.thread, body:body, state:.sending))
-        items[i].stage = .sending
     }
 
     mutating func receipt(_ id:UUID, number:String) {
-        guard let i = items.firstIndex(where: { $0.id == id && $0.stage == .sending }),
+        guard let i = items.firstIndex(where: { $0.id == id && $0.history.last?.state == .sending }),
               let j = items[i].history.indices.last else { return }
         if items[i].target == .codex {
-            items[i].stage = .received
             items[i].history[j].state = .received
             items[i].history[j].thread = number
             items[i].thread = number
@@ -220,14 +250,13 @@ struct Notebook: Codable {
     }
 
     mutating func executing(_ id:UUID) {
-        guard let i = items.firstIndex(where: { $0.id == id && $0.stage == .received }),
+        guard let i = items.firstIndex(where: { $0.id == id && $0.history.last?.state == .received }),
               let j = items[i].history.indices.last else { return }
-        items[i].stage = .running
         items[i].history[j].state = .running
     }
 
     mutating func finish(_ id: UUID, outcome: Outcome) {
-        guard let i = items.firstIndex(where: { $0.id == id && $0.stage.dispatching }),
+        guard let i = items.firstIndex(where: { $0.id == id && $0.dispatching }),
               var entry = items[i].history.popLast() else { return }
         switch outcome {
         case let .reply(result, thread):
@@ -242,7 +271,6 @@ struct Notebook: Codable {
         case .accepted(let message): entry.state = .waiting; entry.result = message
         case .copied: entry.state = .unknown; entry.result = "已复制，需手动转发"
         }
-        items[i].stage = entry.state
         items[i].history.append(entry)
     }
 
@@ -260,7 +288,7 @@ struct Notebook: Codable {
             items[i].captureID = id
         }
 
-        for item in items where item.stage.dispatching {
+        for item in items where item.dispatching {
             finish(item.id, outcome:.unknown("上次发送中断，请先核对接收方记录"))
         }
     }

@@ -80,14 +80,19 @@ struct Inbox: View {
                             }
                         }
                     }
-                }.padding(.horizontal,24).padding(.top,16)
+                }.padding(.horizontal,24).padding(.vertical,16)
             }
         }
         .environmentObject(motion)
         .safeAreaInset(edge:.bottom,spacing:0) {
             Text("everything in order,everything in motion。")
                 .font(.system(size:10)).tracking(0.4).foregroundStyle(.secondary)
-                .frame(maxWidth:.infinity).padding(.vertical,8)
+                .frame(maxWidth:.infinity).frame(height:32)
+                .overlay(alignment:.leading) {
+                    Button { settings = true } label: {
+                        Label("设置",systemImage:"gearshape")
+                    }.buttonStyle(.plain).foregroundStyle(.secondary).padding(.leading,24)
+                }.padding(.bottom,8)
         }
         .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)) { _ in now = Date() }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in now = Date() }
@@ -97,8 +102,6 @@ struct Inbox: View {
 
     private var actions:some View {
         HStack(spacing:8) {
-            Button { settings = true } label: { Image(systemName:"gearshape") }
-                .help("偏好设置").accessibilityLabel("偏好设置")
             Button { desk.onQuick() } label: { Label("随手记",systemImage:"square.and.pencil") }
                 .keyboardShortcut("n").buttonStyle(.borderedProminent)
         }
@@ -107,7 +110,7 @@ struct Inbox: View {
     private func column(_ kind:Kind,list:InboxList,selected:Item?) -> some View {
         var days = list.days(for:kind)
         if let selected, !list.items.contains(where:{ $0.id == selected.id }) {
-            // 从待推进发出后，详情留在当前事项，返回三栏时仍按原条件筛选。
+            // 手动改变状态后，详情留在当前事项，返回三栏时仍按原条件筛选。
             days = InboxList(items:[selected]+list.items,range:.all,filter:.all,query:"",now:now).days(for:kind)
         }
         return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty)
@@ -292,6 +295,10 @@ private struct InboxColumn: View {
                     draft = heading
                     renaming = item.id
                 }
+                Divider()
+                Button(item.stage == .paused ? "恢复为待办" : "搁置") {
+                    desk.edit(item.id) { $0.stage = $0.stage == .paused ? .inbox : .paused }
+                }.disabled(item.stage == .sorting)
             } label: {
                 Image(systemName:"ellipsis").frame(width:24,height:24).contentShape(Rectangle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
@@ -329,9 +336,9 @@ private struct InboxColumn: View {
                 Text(item.date,format:.dateTime.hour().minute())
                 if !item.path.isEmpty { Text(item.path.basename).lineLimit(1) }
                 Spacer(minLength:0)
-                if item.stage.dispatching { ProgressView().controlSize(.mini) }
+                if item.dispatching { ProgressView().controlSize(.mini) }
                 Text(item.stage.title).fixedSize()
-                    .foregroundStyle(item.stage == .failed ? Color.red : item.stage.dispatching || item.stage == .review ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(item.stage == .review ? Color.accentColor : Color.secondary)
             }.font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth:.infinity,alignment:.leading).frame(height:64).contentShape(Rectangle())
     }
@@ -356,7 +363,7 @@ struct Editor: View {
 
 private struct ExecutionProgress: View {
     let start:Date
-    let stage:Stage
+    let stage:Delivery
     let activity:DispatchActivity?
 
     var body:some View {
@@ -384,11 +391,10 @@ private struct ExecutionProgress: View {
 struct Detail: View {
     @ObservedObject var desk: Desk
     let item: Item
-    @State private var sheet: Sheet?
-    enum Sheet: String, Identifiable {
-        case preview, settings, feedback
-        var id: String { rawValue }
-    }
+    @State private var preview = false
+    @State private var selectedComments:Set<UUID> = []
+    @State private var draft = ""
+
     private func field<T>(_ key: WritableKeyPath<Item,T>) -> Binding<T> {
         Binding(get:{ item[keyPath:key] },set:{ value in desk.edit(item.id) { $0[keyPath:key] = value } })
     }
@@ -396,7 +402,7 @@ struct Detail: View {
     var sessions: [Session] { desk.catalog.options(item) }
     var selected: Session? { sessions.first { $0.id == item.thread } }
     var ready: Bool {
-        guard !item.stage.busy && !item.text.clean.isEmpty else { return false }
+        guard !item.busy && !item.text.clean.isEmpty else { return false }
         if item.target.copyOnly { return true }
         if item.target == .orca { return selected != nil }
         return !item.path.isEmpty && (item.thread.isEmpty || selected != nil)
@@ -406,16 +412,26 @@ struct Detail: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
                     HStack {
-                        Text(item.stage.title).font(.title2.bold())
-                        if item.stage.busy { ProgressView().controlSize(.small) }
+                        if item.stage == .sorting {
+                            Text("整理中").font(.headline)
+                        } else {
+                            Menu {
+                                Picker("任务状态",selection:field(\.stage)) {
+                                    ForEach(Stage.manual,id:\.self) { Text($0.title).tag($0) }
+                                }.pickerStyle(.inline).labelsHidden()
+                            } label: {
+                                Text(item.stage.title).font(.title2.bold())
+                            }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("任务状态，" + item.stage.title)
+                        }
+                        if item.busy { ProgressView().controlSize(.small) }
                         if item.target == .codex, let url = CodexSession.link(item.thread) {
                             sessionButton(url)
                         }
                         Spacer()
                         Text(item.date,format:.dateTime.month().day().hour().minute()).foregroundStyle(.secondary)
                     }
-                    if item.stage.dispatching, item.target == .codex, let entry = item.history.last {
-                        ExecutionProgress(start:entry.date,stage:item.stage,activity:desk.activities[item.id])
+                    if item.dispatching, item.target == .codex, let entry = item.history.last {
+                        ExecutionProgress(start:entry.date,stage:entry.state,activity:desk.activities[item.id])
                     }
                     if item.offline { Text("在线整理未返回，已按换行和分号拆分。").foregroundStyle(.secondary) }
                     VStack(alignment:.leading,spacing:8) {
@@ -427,8 +443,10 @@ struct Detail: View {
                             }.fixedSize()
                         }
                         Editor(text:field(\.text),label:"任务内容")
-                    }.disabled(item.stage.busy)
-                    routing.disabled(item.stage.busy)
+                    }.disabled(item.stage == .sorting)
+                    routing.disabled(item.busy)
+                    Divider()
+                    comments.disabled(item.stage == .sorting)
                     if let last = item.history.last {
                         Divider()
                         if !last.result.isEmpty {
@@ -439,7 +457,7 @@ struct Detail: View {
                             ForEach(item.history.reversed()) { entry in
                                 VStack(alignment:.leading,spacing:8) {
                                     Divider()
-                                    Text("\(entry.role.rawValue) · \(entry.target.rawValue) · \(entry.state.title)").bold()
+                                    Text("\(entry.target.rawValue) · \(entry.state.title)").bold()
                                     Text(entry.date.formatted()).font(.caption).foregroundStyle(.secondary)
                                     if !entry.thread.isEmpty {
                                         HStack(spacing:8) {
@@ -460,28 +478,52 @@ struct Detail: View {
             }
             Divider()
             HStack(spacing:8) {
-                Menu("更多") {
-                    if [.paused,.done].contains(item.stage) {
-                        Button("重新处理") { desk.edit(item.id) { $0.record("重新处理",stage:.inbox) } }
-                    } else {
-                        Button("搁置") { desk.edit(item.id) { $0.record("暂时搁置",stage:.paused) } }
-                    }
-                    Button("刷新项目与会话") { desk.refresh() }
-                    Button("项目与角色设置") { sheet = .settings }
-                }.fixedSize()
-                Button("回填结果") { sheet = .feedback }
+                if !selectedComments.isEmpty {
+                    Text("已选 \(selectedComments.count) 条评论").foregroundStyle(.secondary)
+                }
                 Spacer()
                 if item.stage != .done {
-                    Button(item.stage == .review ? "验收通过" : "标为完成") { desk.edit(item.id) { $0.record("本人确认完成",stage:.done) } }
+                    Button("标为完成") { desk.edit(item.id) { $0.stage = .done } }
+                        .disabled(item.stage == .sorting)
                 }
-                Button(item.target.copyOnly ? "预览交接内容" : "预览发送") { sheet = .preview }
+                Button(item.target.copyOnly ? "预览交接内容" : "预览发送") { preview = true }
                     .buttonStyle(.borderedProminent).disabled(!ready)
-            }.controlSize(.large).padding(.horizontal,24).padding(.vertical,16).disabled(item.stage.busy)
-        }.sheet(item:$sheet) { mode in
-            switch mode {
-            case .settings: SettingsView(desk:desk, path:item.path)
-            case .preview: PreviewView(desk:desk,item:item,session:selected,bodyText:desk.book.prompt(item))
-            case .feedback: FeedbackView(desk:desk,item:item)
+            }.controlSize(.large).padding(.horizontal,24).padding(.vertical,16)
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("刷新项目与会话") { desk.refresh() }.disabled(desk.refreshing)
+        }
+        .sheet(isPresented:$preview,onDismiss:{ selectedComments.removeAll() }) {
+            PreviewView(desk:desk,item:item,session:selected,bodyText:desk.book.prompt(item,selected:selectedComments))
+        }
+    }
+
+    private var comments:some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text("评论").font(.headline)
+            ForEach(item.comments ?? []) { comment in
+                VStack(alignment:.leading,spacing:8) {
+                    HStack {
+                        Text(comment.date,format:.dateTime.month().day().hour().minute())
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Toggle("带入预览",isOn:Binding(get:{ selectedComments.contains(comment.id) },set:{ checked in
+                            if checked { selectedComments.insert(comment.id) }
+                            else { selectedComments.remove(comment.id) }
+                        })).toggleStyle(.checkbox)
+                    }.font(.caption)
+                    Text(comment.text).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                }.padding(.vertical,8)
+            }
+            HStack(alignment:.bottom,spacing:8) {
+                Editor(text:$draft,height:64,label:"评论内容")
+                Button("添加评论") {
+                    let comment = Comment(text:draft.clean)
+                    if desk.edit(item.id,{ $0.comments = ($0.comments ?? []) + [comment] }) {
+                        draft = ""
+                    }
+                }.disabled(draft.clean.isEmpty)
             }
         }
     }
@@ -499,24 +541,12 @@ struct Detail: View {
             GridRow {
                 Text("项目")
                 HStack(spacing:8) {
-                    Picker("项目",selection:Binding(get:{ item.path },set:{ path in
+                    ProjectPicker(book:desk.book,path:Binding(get:{ item.path },set:{ path in
                         let project = desk.book.projects[path]
                         desk.edit(item.id) { $0.select(path,project:project) }
-                    })) {
-                        Text("未关联").tag("")
-                        ForEach(desk.book.projects.keys.sorted { $0.basename.localizedStandardCompare($1.basename) == .orderedAscending },id:\.self) { path in
-                            Text(projectTitle(path,desk.book.projects)).tag(path)
-                        }
-                    }.labelsHidden()
+                    }))
                     Button { desk.chooseFolder(item.id) } label:{ Image(systemName:"folder.badge.plus") }.help("选择项目目录").accessibilityLabel("选择项目目录")
-                    Button { sheet = .settings } label:{ Image(systemName:"slider.horizontal.3") }.help("项目与角色设置").accessibilityLabel("项目与角色设置")
                 }
-            }
-            GridRow {
-                Text("角色")
-                Picker("角色",selection:field(\.role)) {
-                    ForEach(Role.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented)
             }
             GridRow {
                 Text("接收方")
@@ -531,7 +561,7 @@ struct Detail: View {
             if !item.target.copyOnly {
                 GridRow {
                     Text("会话")
-                    if item.target == .codex && item.stage.dispatching {
+                    if item.target == .codex && item.dispatching {
                         Text(item.thread.isEmpty ? "等待 Codex 返回会话编号" : item.thread)
                             .textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
                     } else {
@@ -544,17 +574,6 @@ struct Detail: View {
                         }.labelsHidden().frame(maxWidth:.infinity,alignment:.leading)
                     }
                 }
-            }
-            if !item.stage.busy, let recent = desk.catalog.suggestion(item) {
-                GridRow {
-                    Color.clear.frame(width:0,height:0)
-                    Button("续接最近会话 · " + sessionTitle(recent)) { desk.edit(item.id) { $0.thread = recent.id } }
-                        .buttonStyle(.link).lineLimit(1).help(recent.title)
-                }
-            }
-            GridRow {
-                Color.clear.frame(width:0,height:0)
-                Toggle("涉及界面或使用体验",isOn:field(\.ui))
             }
         }
     }

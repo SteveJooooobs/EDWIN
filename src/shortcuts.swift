@@ -39,10 +39,13 @@ struct Shortcut: Codable, Hashable {
 
     func problem(system:Set<Shortcut>) -> String? {
         if self == .off { return nil }
-        if key == nil {
-            return modifiers.nonzeroBitCount < 2 ? "只用修饰键时，请至少选两个。" : nil
+        if let key, !Self.keys.contains(where:{ $0.code == key }) {
+            return "暂不支持这个按键，请换一个组合。"
         }
-        if modifiers & (optionKey | controlKey | cmdKey) == 0 { return "带主键时，请至少选 Control、Option 或 Command 之一。" }
+        if key == nil {
+            return modifiers.nonzeroBitCount < 2 ? "只用修饰键时，请至少同时按两个。" : nil
+        }
+        if modifiers & (optionKey | controlKey | cmdKey) == 0 { return "带主键时，请至少按住 Control、Option 或 Command 之一。" }
         if system.contains(self) { return "“\(label)”已被系统占用，请换一个组合。" }
         if modifiers == cmdKey, let key, [kVK_ANSI_Q,kVK_ANSI_W,kVK_ANSI_C,kVK_ANSI_X,kVK_ANSI_V,kVK_ANSI_Z,kVK_ANSI_A,kVK_ANSI_N,kVK_ANSI_H,kVK_ANSI_M].contains(key) {
             return "“\(label)”与常用应用快捷键冲突，请换一个组合。"
@@ -68,6 +71,21 @@ struct ShortcutPair: Codable, Equatable {
     }
 }
 
+struct ShortcutRecording {
+    private(set) var held = Shortcut.off
+
+    mutating func input(flags:NSEvent.ModifierFlags,key:Int? = nil) -> Shortcut? {
+        var current = Shortcut.off
+        for button in Shortcut.buttons where flags.contains(button.flag) {
+            current.modifiers |= button.mask
+        }
+        if let key { return Shortcut(modifiers:current.modifiers,key:key) }
+        if held != .off && current.modifiers == 0 { return held }
+        if current.modifiers.nonzeroBitCount > held.modifiers.nonzeroBitCount { held = current }
+        return nil
+    }
+}
+
 struct ModifierTrigger {
     private var held = false
     mutating func pressed(_ shortcut:Shortcut, flags:NSEvent.ModifierFlags) -> Bool {
@@ -84,6 +102,15 @@ final class ShortcutManager: ObservableObject {
     @Published private(set) var value:ShortcutPair
     var onQuick: () -> Void = {}
     var onInbox: () -> Void = {}
+    var onRecorded: ((Shortcut) -> Void)? {
+        didSet {
+            if onRecorded == nil {
+                // 录制主键后，等仍按着的修饰键松开再响应唤起。
+                _ = quickTrigger.pressed(value.quick,flags:NSEvent.modifierFlags)
+                _ = inboxTrigger.pressed(value.inbox,flags:NSEvent.modifierFlags)
+            }
+        }
+    }
     private let defaults:UserDefaults
     private let storageKey = "globalShortcuts"
     private var registrations: [Shortcut:EventHotKeyRef] = [:]
@@ -108,8 +135,12 @@ final class ShortcutManager: ObservableObject {
                   id.signature == 0x50445742 else { return OSStatus(eventNotHandledErr) }
             MainActor.assumeIsolated {
                 let manager = Unmanaged<ShortcutManager>.fromOpaque(context).takeUnretainedValue()
-                if id.id == manager.value.quick.identifier { manager.onQuick() }
-                if id.id == manager.value.inbox.identifier { manager.onInbox() }
+                if let recording = manager.onRecorded {
+                    if let shortcut = manager.registrations.keys.first(where:{ $0.identifier == id.id }) {
+                        recording(shortcut)
+                    }
+                } else if id.id == manager.value.quick.identifier { manager.onQuick() }
+                else if id.id == manager.value.inbox.identifier { manager.onInbox() }
             }
             return noErr
         },1,&type,Unmanaged.passUnretained(self).toOpaque(),&handler)
@@ -168,8 +199,8 @@ final class ShortcutManager: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let flags = NSEvent.modifierFlags
-                if self.quickTrigger.pressed(self.value.quick,flags:flags) { self.onQuick() }
-                if self.inboxTrigger.pressed(self.value.inbox,flags:flags) { self.onInbox() }
+                if self.quickTrigger.pressed(self.value.quick,flags:flags), self.onRecorded == nil { self.onQuick() }
+                if self.inboxTrigger.pressed(self.value.inbox,flags:flags), self.onRecorded == nil { self.onInbox() }
             }
         }
     }

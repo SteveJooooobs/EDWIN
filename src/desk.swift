@@ -100,9 +100,10 @@ final class Desk: ObservableObject {
         }
     }
 
-    func edit(_ id:UUID, _ change:(inout Item) -> Void) {
-        guard let i = book.items.firstIndex(where: { $0.id == id }) else { return }
-        update { change(&$0.items[i]) }
+    @discardableResult
+    func edit(_ id:UUID, _ change:(inout Item) -> Void) -> Bool {
+        guard let i = book.items.firstIndex(where: { $0.id == id }) else { return false }
+        return update { change(&$0.items[i]) }
     }
 
     func chooseFolder(_ id: UUID) {
@@ -121,8 +122,8 @@ final class Desk: ObservableObject {
 
     func confirm(_ item: Item, body:String) {
         guard !body.clean.isEmpty, let live = book.items.first(where: { $0.id == item.id }),
-              !live.stage.busy, live.target == item.target, live.path == item.path, live.thread == item.thread else { return }
-        if !item.thread.isEmpty && book.items.contains(where: { $0.stage.dispatching && $0.target == item.target && $0.thread == item.thread }) {
+              !live.busy, live.target == item.target, live.path == item.path, live.thread == item.thread else { return }
+        if !item.thread.isEmpty && book.items.contains(where: { $0.dispatching && $0.target == item.target && $0.thread == item.thread }) {
             error = "此会话正在处理另一项任务，请等它返回。"
             return
         }
@@ -142,7 +143,7 @@ final class Desk: ObservableObject {
                 }
             },onActivity:{ message in
                 DispatchQueue.main.async {
-                    guard let stage = self.book.items.first(where:{ $0.id == item.id })?.stage,
+                    guard let stage = self.book.items.first(where:{ $0.id == item.id })?.history.last?.state,
                           stage == .received || stage == .running else { return }
                     if stage == .received { self.update { $0.executing(item.id) } }
                     self.activities[item.id] = DispatchActivity(message:message)

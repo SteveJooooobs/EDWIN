@@ -9,12 +9,12 @@ struct PreviewView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Text(item.target.copyOnly ? "复制给 " + item.target.rawValue : "发送给 " + item.target.rawValue).font(.title2.bold())
-            Text(item.role.rawValue + " · " + (item.path.isEmpty ? "未关联项目" : item.path)).textSelection(.enabled)
+            Text(item.path.isEmpty ? "未关联项目" : item.path).textSelection(.enabled)
             if let session {
                 Text(session.title + " · " + session.id).lineLimit(3).textSelection(.enabled)
             } else if item.target == .codex { Text("新建会话") }
             if item.target == .codex {
-                Text(item.role == .developer ? "开发任务允许 Codex 修改项目文件。" : "本次请求以只读模式运行。").foregroundStyle(.secondary)
+                Text(item.role == .developer ? "本次允许 Codex 修改项目文件。" : "本次请求以只读模式运行。").foregroundStyle(.secondary)
             } else if item.target == .orca {
                 if session?.path.isEmpty == true { Text("此聊天未关联项目，请核对工作区。").bold() }
                 Text("沿用 Orca 会话的执行权限，可能修改文件。").foregroundStyle(.secondary)
@@ -32,98 +32,181 @@ struct PreviewView: View {
     }
 }
 
-struct FeedbackView: View {
-    @ObservedObject var desk: Desk
-    let item: Item
-    @State private var result = ""
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        VStack(alignment:.leading,spacing:16) {
-            Text("回填结果 · " + item.role.rawValue).font(.title2.bold())
-            Editor(text:$result,height:192,label:"反馈或修正记录")
+struct ProjectPicker: View {
+    let book:Notebook
+    @Binding var path:String
+    var emptyTitle = "未关联"
+    @State private var open = false
+    @State private var query = ""
+    @FocusState private var searching:Bool
+
+    var body:some View {
+        Button {
+            query = ""
+            open = true
+        } label: {
             HStack {
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Text(path.isEmpty ? emptyTitle : projectTitle(path,book.projects))
+                    .lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Button("保存结果") {
-                    desk.edit(item.id) { $0.record(result,stage:.review) }
-                    dismiss()
-                }.buttonStyle(.borderedProminent).disabled(result.clean.isEmpty)
-            }
-        }.padding(24).frame(width:544)
+                Image(systemName:"chevron.up.chevron.down").font(.caption)
+            }.contentShape(Rectangle())
+        }
+        .popover(isPresented:$open) {
+            let matches = book.projectPaths(matching:query)
+            VStack(spacing:8) {
+                TextField("搜索项目、别名或路径",text:$query)
+                    .textFieldStyle(.roundedBorder).focused($searching)
+                    .onAppear { searching = true }
+                    .onExitCommand { open = false }
+                    .onSubmit { if let first = matches.first { choose(first) } }
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:0) {
+                        if query.clean.isEmpty { row("") }
+                        ForEach(matches,id:\.self) { row($0) }
+                        if matches.isEmpty && !query.clean.isEmpty {
+                            Text("没有匹配的项目").foregroundStyle(.secondary).padding(8)
+                        }
+                    }
+                }.frame(height:256)
+            }.padding(16).frame(width:400)
+        }
+    }
+
+    private func choose(_ value:String) {
+        if path != value { path = value }
+        open = false
+    }
+
+    private func row(_ value:String) -> some View {
+        let alias = book.projects[value]?.alias.clean ?? ""
+        return Button { choose(value) } label: {
+            HStack {
+                VStack(alignment:.leading,spacing:0) {
+                    Text(value.isEmpty ? emptyTitle : (alias.isEmpty ? value.basename : alias))
+                    if !value.isEmpty {
+                        Text((value as NSString).abbreviatingWithTildeInPath)
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                Spacer()
+                if path == value { Image(systemName:"checkmark").foregroundStyle(Color.accentColor) }
+            }.padding(8).contentShape(Rectangle())
+        }.buttonStyle(.plain).help(value.isEmpty ? emptyTitle : value)
     }
 }
 
 struct SettingsView: View {
     @ObservedObject var desk: Desk
-    @State var path = ""
-    @State private var tab = "项目"
-    @State private var role = Role.developer
+    @State private var tab = "角色"
     @Environment(\.dismiss) private var dismiss
 
-    private func bind<T>(_ key: WritableKeyPath<Notebook,T>) -> Binding<T> {
-        Binding(get:{ desk.book[keyPath:key] },set:{ value in desk.update { $0[keyPath:key] = value } })
-    }
-    private func project<T>(_ key:WritableKeyPath<Project,T>) -> Binding<T> {
-        Binding(get:{ (desk.book.projects[path] ?? Project())[keyPath:key] },set:{ value in
-            desk.update { $0.projects[path]?[keyPath:key] = value }
-        })
-    }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Picker("设置",selection:$tab) {
-                ForEach(["项目","角色","通用规则","产品设计","快捷键"],id:\.self) { Text($0).tag($0) }
+                ForEach(["角色","提示词","快捷键"],id:\.self) { Text($0).tag($0) }
             }.labelsHidden().pickerStyle(.segmented)
             switch tab {
             case "快捷键":
                 ShortcutSettings(manager:desk.shortcuts)
             case "角色":
-                Picker("角色",selection:$role) {
-                    ForEach(Role.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-                }
-                Editor(text:Binding(get:{ desk.book.rules[role] ?? "" },set:{ value in desk.update { $0.rules[role] = value } }),height:208,label:"角色职责")
-            case "产品设计":
-                Text("界面与体验任务的设计要求").font(.headline)
-                Editor(text:bind(\.design),height:232,label:"设计要求")
-            case "通用规则":
-                Text("每次交接都附带的要求").font(.headline)
-                Editor(text:bind(\.common),height:232,label:"通用规则")
+                RoleSettings(desk:desk)
             default:
-                Picker("项目",selection:$path) {
-                    Text("选择项目").tag("")
-                    ForEach(desk.book.projects.keys.sorted(),id:\.self) { key in
-                        Text(projectTitle(key,desk.book.projects)).tag(key)
-                    }
-                }
-                if let current = desk.book.projects[path] {
-                    Text(path).textSelection(.enabled).foregroundStyle(.secondary)
-                    TextField("项目别名",text:project(\.alias)).textFieldStyle(.roundedBorder)
-                    Text("项目背景与验收条件").font(.headline)
-                    Editor(text:project(\.background),height:112,label:"项目背景")
-                    Picker("默认接收方",selection:Binding(get:{ current.owner },set:{ owner in
-                        desk.update { book in book.projects[path]?.owner = owner; book.projects[path]?.thread = "" }
-                    })) {
-                        ForEach(Destination.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-                    }
-                    if !current.owner.copyOnly {
-                        let options = desk.catalog.defaults(Item(original:"",text:"",path:path,target:current.owner))
-                        Picker("默认会话",selection:project(\.thread)) {
-                            Text(current.owner == .codex ? "新建会话" : "每次选择").tag("")
-                            if !current.thread.isEmpty && !options.contains(where: { $0.id == current.thread }) {
-                                Text("会话不可用，请重选").tag(current.thread)
-                            }
-                            ForEach(options) { session in Text(sessionTitle(session)).tag(session.id) }
-                        }
-                    }
-                }
+                Text("通用提示词").font(.headline)
+                Editor(text:Binding(get:{ desk.book.common },set:{ value in
+                    desk.update { $0.common = value }
+                }),height:256,label:"通用提示词")
             }
             if tab != "快捷键" {
                 Spacer(minLength:0)
                 HStack {
-                    Button("刷新项目与会话") { desk.refresh() }.disabled(desk.refreshing)
                     Spacer()
                     Button("完成") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.borderedProminent)
                 }
             }
         }.padding(24).frame(width:608,height:456)
+    }
+}
+
+private struct RoleSettings: View {
+    @ObservedObject var desk:Desk
+    @State private var path = ""
+    @State private var roles:[RolePreset] = []
+    @State private var selected:UUID?
+    @State private var deleting = false
+    @FocusState private var naming:Bool
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack(spacing:16) {
+                Text("按项目配置").font(.headline)
+                ProjectPicker(book:desk.book,path:$path,emptyTitle:"默认角色")
+                Text("仅保存预设，暂不用于发送").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(alignment:.top,spacing:16) {
+                VStack(spacing:8) {
+                    List(roles,selection:$selected) { role in
+                        Text(role.name.clean.isEmpty ? "未命名角色" : role.name).lineLimit(1).tag(role.id)
+                    }.listStyle(.bordered)
+                    if !path.isEmpty {
+                        HStack(spacing:8) {
+                            Button {
+                                let new = RolePreset(name:"新角色",prompt:"")
+                                roles.append(new)
+                                selected = new.id
+                                save()
+                                DispatchQueue.main.async { naming = true }
+                            } label: { Image(systemName:"plus") }.accessibilityLabel("新增角色")
+                            Button { deleting = true } label: { Image(systemName:"minus") }
+                                .disabled(selected == nil).accessibilityLabel("删除角色")
+                            Spacer()
+                        }
+                    }
+                }.frame(width:160)
+                if let index = roles.firstIndex(where:{ $0.id == selected }) {
+                    VStack(alignment:.leading,spacing:8) {
+                        if path.isEmpty {
+                            Text(roles[index].name).font(.headline)
+                        } else {
+                            TextField("角色名称",text:field(roles[index].id,\.name))
+                                .textFieldStyle(.roundedBorder).focused($naming)
+                        }
+                        Editor(text:field(roles[index].id,\.prompt),height:208,label:"角色提示词")
+                    }
+                    .alert("删除“\(roles[index].name)”？",isPresented:$deleting) {
+                        Button("取消",role:.cancel) {}
+                        Button("删除",role:.destructive) {
+                            roles.remove(at:index)
+                            selected = roles.first?.id
+                            save()
+                        }
+                    } message: { Text("将从当前项目移除这个角色及其提示词。") }
+                } else {
+                    Text(roles.isEmpty ? "点＋添加项目角色" : "选择角色").foregroundStyle(.secondary)
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                }
+            }.frame(height:264)
+        }.onChange(of:path,initial:true) {
+            roles = desk.book.presets(for:path)
+            selected = roles.first?.id
+        }
+    }
+
+    private func field(_ id:UUID,_ key:WritableKeyPath<RolePreset,String>) -> Binding<String> {
+        Binding(get:{ roles.first(where:{ $0.id == id })?[keyPath:key] ?? "" },set:{ value in
+            guard let i = roles.firstIndex(where:{ $0.id == id }) else { return }
+            roles[i][keyPath:key] = value
+            save()
+        })
+    }
+
+    private func save() {
+        desk.update { book in
+            if path.isEmpty {
+                for (role,preset) in zip(Role.allCases,roles) { book.rules[role] = preset.prompt }
+            } else {
+                book.projects[path]?.presets = roles
+            }
+        }
     }
 }

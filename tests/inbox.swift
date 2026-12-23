@@ -13,9 +13,9 @@ struct InboxCheck {
         var book = Notebook()
         let note = "原文甲；原文乙"
         let id = book.capture(note)!
-        book.arrange(id,parts:[Part(text:"调整导出",project:"",ui:false),Part(text:"查订单",project:"",ui:false)],captureTitle:"青松 | 表格回填")
+        book.arrange(id,parts:[Part(text:"调整导出",project:""),Part(text:"查订单",project:"")],captureTitle:"青松 | 表格回填")
         let other = book.capture(note)!
-        book.arrange(other,parts:[Part(text:"再次记录",project:"",ui:false)])
+        book.arrange(other,parts:[Part(text:"再次记录",project:"")])
         for i in book.items.indices { book.items[i].date = now }
         precondition(book.items[0].captureID != book.items[1].captureID)
         precondition(book.items[1].captureID == book.items[2].captureID)
@@ -25,7 +25,7 @@ struct InboxCheck {
             Item(original:"昨天",date:today.addingTimeInterval(-1),text:"昨天",stage:.paused),
             Item(original:"第七天",date:day(-6),text:"临界",stage:.inbox),
             Item(original:"第八天",date:day(-6).addingTimeInterval(-1),text:"更早",stage:.done),
-            Item(original:"更久",date:day(-93),text:"历史",stage:.failed)
+            Item(original:"更久",date:day(-93),text:"历史",stage:.paused)
         ]
         book.recover()
         func list(_ range:InboxRange = .week, _ filter:SectionFilter = .all, _ query:String = "") -> InboxList {

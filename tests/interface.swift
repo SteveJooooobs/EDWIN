@@ -32,7 +32,7 @@ struct InterfaceCheck {
         print("通过 回执链接、中文空格、相对路径、文件格式与网页地址")
         var book = Notebook()
         let id = book.capture("青松导出打不开；整理访谈")!
-        book.arrange(id,parts:[Part(text:"修复导出乱码",project:"",ui:true),Part(text:"整理访谈",project:"",ui:false)],captureTitle:"青松|项目复盘")
+        book.arrange(id,parts:[Part(text:"修复导出乱码",project:""),Part(text:"整理访谈",project:"")],captureTitle:"青松|项目复盘")
         book.items[1].stage = .review
         book.items[0].path = folder.path
         book.projects[folder.path] = Project(alias:"演示项目")
@@ -144,7 +144,8 @@ struct InterfaceCheck {
         RunLoop.main.run(until:Date().addingTimeInterval(0.3))
         try snapshot("running")
         store.update { $0.finish(id,outcome:.reply(reply,"12345678-1234-4567-9876-123456789012")) }
-        print("通过 三栏、执行中与待验收窗口切换")
+        precondition(store.book.items.first { $0.id == id }?.stage == .inbox)
+        print("通过 三栏、执行进度和回复不改变待办状态")
         RunLoop.main.run(until:Date().addingTimeInterval(0.1))
         func resultView(in parent:NSView) -> ResultTextView? {
             if let text = parent as? ResultTextView, text.window != nil { return text }
@@ -173,6 +174,84 @@ struct InterfaceCheck {
         let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds)!
         view.cacheDisplay(in:view.bounds,to:rep)
         try rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/interface.png"))
+        store.edit(id) { $0.comments = [Comment(text:"周五联系"),Comment(text:"导出文件有空行时错位")] }
+        RunLoop.main.run(until:Date().addingTimeInterval(0.15))
+        try snapshot("comments")
+        store.edit(id) { $0.target = .manual; $0.thread = "" }
+        RunLoop.main.run(until:Date().addingTimeInterval(0.15))
+        func click(_ x:CGFloat,_ y:CGFloat) {
+            mouse(.leftMouseDown,x,y)
+            mouse(.leftMouseUp,x,y)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.15))
+        }
+        func textEditors(_ view:NSView) -> [NSTextView] {
+            if let editor = view as? NSTextView,editor.isEditable { return [editor] }
+            return view.subviews.flatMap { textEditors($0) }
+        }
+        let width = view.bounds.width
+        let height = view.bounds.height
+        guard let editor = textEditors(view).first(where:{ $0.string.isEmpty }) else { fatalError("找不到评论框") }
+        windows.inbox.makeFirstResponder(editor)
+        editor.insertText("追加一条记录",replacementRange:NSRange(location:0,length:0))
+        RunLoop.main.run(until:Date().addingTimeInterval(0.1))
+        try snapshot("inputComment")
+        let editorRect = editor.convert(editor.bounds,to:nil)
+        click(width-64,height-editorRect.minY-6)
+        let commented = try storage.load()
+        precondition(commented.items.first(where:{ $0.id == id })?.comments?.last?.text == "追加一条记录")
+        precondition(commented.items.first(where:{ $0.id == id })?.stage == .inbox)
+        print("通过 输入评论、点击保存、重读数据与状态")
+
+        click(width-78,406)
+        for include in [true,false] {
+            click(width-72,height-70)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.2))
+            guard let sheet = windows.inbox.attachedSheet,
+                  let preview = textEditors(sheet.contentView!).first else { fatalError("未打开预览") }
+            precondition(preview.string.contains("导出文件有空行时错位") == include && !preview.string.contains("周五联系"),"预览只带本次勾选的评论")
+            let escape = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                windowNumber:sheet.windowNumber,context:nil,characters:"\u{1b}",charactersIgnoringModifiers:"\u{1b}",isARepeat:false,keyCode:53)!
+            app.sendEvent(escape)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.4))
+            precondition(windows.inbox.attachedSheet == nil && store.book.items.first(where:{ $0.id == id })?.history.count == 1,"取消不发送")
+        }
+        print("通过 手选评论、取消不发送、重新预览不保留选择")
+        let roles = NSHostingController(rootView:SettingsView(desk:store).background(Color(nsColor:.windowBackgroundColor)))
+        let roleWindow = NSWindow(contentViewController:roles)
+        roleWindow.makeKeyAndOrderFront(nil)
+        RunLoop.main.run(until:Date().addingTimeInterval(0.25))
+        let roleView = roles.view
+        let roleRep = roleView.bitmapImageRepForCachingDisplay(in:roleView.bounds)!
+        roleView.cacheDisplay(in:roleView.bounds,to:roleRep)
+        try roleRep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/roles.png"))
+        func roleClick(_ x:CGFloat,_ y:CGFloat) {
+            for eventType in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
+                let event = NSEvent.mouseEvent(with:eventType,location:NSPoint(x:x,y:roleView.bounds.height-y),
+                    modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:roleWindow.windowNumber,
+                    context:nil,eventNumber:1,clickCount:1,pressure:1)!
+                roleWindow.sendEvent(event)
+                RunLoop.main.run(until:Date().addingTimeInterval(0.12))
+            }
+        }
+        roleClick(224,76)
+        RunLoop.main.run(until:Date().addingTimeInterval(0.4))
+        guard let search = app.windows.filter({ $0.isVisible && $0 !== windows.inbox })
+            .compactMap({ $0.firstResponder as? NSTextView }).first(where:{ $0.isFieldEditor })
+        else { fatalError("项目搜索未聚焦") }
+        search.insertText("演示项目",replacementRange:NSRange(location:0,length:0))
+        RunLoop.main.run(until:Date().addingTimeInterval(0.15))
+        search.insertNewline(nil)
+        RunLoop.main.run(until:Date().addingTimeInterval(0.35))
+        roleClick(40,357)
+        let presets = store.book.projects[folder.path]?.presets
+        precondition(presets?.count == 5 && store.book.rules.count == 4,"新增角色独立保存到所选项目")
+        guard let field = roleWindow.firstResponder as? NSTextView, field.isFieldEditor else { fatalError("新增后没有聚焦角色名") }
+        field.selectAll(nil)
+        field.insertText("设计师",replacementRange:field.selectedRange())
+        RunLoop.main.run(until:Date().addingTimeInterval(0.1))
+        let saved = try storage.load()
+        precondition(saved.projects[folder.path]?.presets?.last?.name == "设计师")
+        print("通过 搜索别名、回车选择项目、新增并命名项目角色")
         let shortcuts = NSHostingController(rootView:ShortcutSettings(manager:store.shortcuts)
             .frame(width:560,height:360).padding(24).background(Color(nsColor:.windowBackgroundColor)))
         let preferences = NSWindow(contentViewController:shortcuts)
@@ -182,6 +261,36 @@ struct InterfaceCheck {
         let settingsRep = settings.bitmapImageRepForCachingDisplay(in:settings.bounds)!
         settings.cacheDisplay(in:settings.bounds,to:settingsRep)
         try settingsRep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/shortcuts.png"))
+        func clickRecord() {
+            let point = NSPoint(x:432,y:settings.bounds.height-48)
+            for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
+                let event = NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                    windowNumber:preferences.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
+                preferences.sendEvent(event)
+                RunLoop.main.run(until:Date().addingTimeInterval(0.05))
+            }
+            precondition(store.shortcuts.onRecorded != nil,"点击应进入录制")
+        }
+        func sendKey(_ type:NSEvent.EventType,_ code:UInt16,_ flags:NSEvent.ModifierFlags) {
+            let e = NSEvent.keyEvent(with:type,location:.zero,modifierFlags:flags,timestamp:ProcessInfo.processInfo.systemUptime,
+                    windowNumber:preferences.windowNumber,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:code)!
+            app.sendEvent(e)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.05))
+        }
+        let initialKeys = store.shortcuts.value
+        clickRecord()
+        sendKey(.keyDown,53,[])
+        precondition(store.shortcuts.onRecorded == nil && store.shortcuts.value == initialKeys)
+        clickRecord()
+        sendKey(.flagsChanged,59,[.control])
+        sendKey(.flagsChanged,58,[.control,.option])
+        sendKey(.flagsChanged,63,[.control,.option,.function])
+        sendKey(.flagsChanged,58,[.function,.control])
+        sendKey(.flagsChanged,63,[])
+        precondition(store.shortcuts.onRecorded == nil && store.shortcuts.value == initialKeys)
+        settings.cacheDisplay(in:settings.bounds,to:settingsRep)
+        try settingsRep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/recorded.png"))
+        print("通过 原生点击录制、Esc 取消、松键结束，未保存不改变快捷键")
         let version = try String(contentsOfFile:"VERSION",encoding:.utf8).clean
         let history = try String(contentsOfFile:"docs/project/version_history.md",encoding:.utf8)
         precondition(history.contains("## " + version + " · "))

@@ -17,7 +17,7 @@ let id = book.capture(raw)!
 try storage.save(book)
 check(try Storage(directory: folder).load().items.first?.original == raw, "整理前重启，原文和空白保留")
 book.projects["/a/青松"] = Project(background: "青松专属", owner: .codex, thread: "abc")
-book.arrange(id, parts: [Part(text:"修复导出", project:"青松", ui:false), Part(text:"整理访谈", project:"", ui:false)])
+book.arrange(id, parts: [Part(text:"修复导出", project:"青松"), Part(text:"整理访谈", project:"")])
 check(book.items.count == 2 && book.items.last?.path == "", "多事项与未知归属")
 check(book.items[0].thread == "abc" && book.items[0].path == "/a/青松", "继承负责人及会话")
 book.projects["/b/青松"] = Project()
@@ -25,26 +25,45 @@ check(book.match("青松") == "", "同名不误配")
 let first = book.items[0].id
 book.items[0].text = "修复导出乱码"
 book.items[0].priority = .urgent
-book.items[0].ui = true
-let design = book.design
-check(book.prompt(book.items[0]).contains(design) && !book.prompt(book.items[0]).contains("整理访谈"), "按需带设计约束，隔离同条其他事项")
-book.items[0].role = .manager
-for (role, result) in [(Role.manager,"已分派"),(.developer,"已调整编码"),(.tester,"复测通过"),(.user,"试用正常")] {
-    book.items[0].role = role
-    let body = book.prompt(book.items[0])
-    if role == .tester { check(body.contains("已调整编码") && !body.contains(design), "测试继承修正记录") }
-    book.begin(first, body:body)
-    book.finish(first, outcome:.reply(result, "abc"))
-    check(book.items[0].stage == .review, "回执待验收 " + role.rawValue)
+book.common = "通用要求"
+book.design = "不应出现的旧设计"
+let comment = Comment(text:"空行导致错位")
+book.items[0].comments = [Comment(text:"周五联系"),comment]
+let projectRoles = [RolePreset(name:"设计师",prompt:"检查配色")]
+book.projects["/a/青松"]?.presets = projectRoles
+book.projects["/a/青松"]?.alias = "松林"
+check(book.projectPaths(matching:"松林") == ["/a/青松"] && book.projectPaths(matching:"青松").count == 2,"同名项目可按别名和目录搜索")
+check(book.presets(for:"/a/青松").count == 1 && book.presets(for:"/b/青松").count == 4,"项目角色隔离及默认角色")
+let plain = book.prompt(book.items[0])
+check(plain.contains("通用要求") && !plain.contains("设计") && !plain.contains("配色") && !plain.contains("评论") && !plain.contains("整理访谈"),"只使用通用提示词，评论默认不发送")
+let selected = book.prompt(book.items[0],selected:[comment.id])
+check(selected.contains(comment.text) && !selected.contains("周五联系") && !book.prompt(book.items[1],selected:[comment.id]).contains(comment.text),"仅带入当前子任务手选评论")
+for stage in Stage.manual {
+    book.items[0].stage = stage
+    book.begin(first,body:book.prompt(book.items[0]))
+    book.finish(first,outcome:.reply("已调整编码","abc"))
+    check(book.items[0].stage == stage && !book.prompt(book.items[0]).contains("已调整编码"),"回执不改变任务状态或下次预览 " + stage.title)
 }
+book.items[0].stage = .inbox
 book.items[0].select("/b/青松", project: Project())
 check(book.items[0].thread.isEmpty && !book.prompt(book.items[0]).contains("青松专属") && !book.prompt(book.items[0]).contains("已调整编码"), "切换项目隔离上下文和会话")
 book.begin(first, body:"重新核验")
 try storage.save(book)
 var recovered = try storage.load()
 recovered.recover()
-check(recovered.items[0].stage == .unknown && recovered.items[0].history.count == 5, "中断保留每轮预览，禁止自动重发")
+check(recovered.items[0].stage == .inbox && recovered.items[0].history.last?.state == .unknown && recovered.items[0].history.count == 5, "中断保留每轮预览，禁止自动重发")
 check(recovered.items[0].original == raw && recovered.items[0].priority == .urgent, "修改后仍能找到原文")
+check(recovered.items[0].comments?.last?.id == comment.id && recovered.items[1].comments == nil && recovered.presets(for:"/a/青松").first?.name == "设计师","重启保留评论和独立角色")
+for legacy in ["发送中","执行中","待决定","发送失败","待核实","Codex 已接收"] {
+    let stage = try JSONDecoder().decode(Stage.self,from:JSONEncoder().encode(legacy))
+    check(stage == .inbox,"旧状态恢复为待办 " + legacy)
+}
+for result in [Outcome.failed("失败"),.accepted("已接收"),.copied,.unknown("中断")] {
+    recovered.begin(first,body:"模拟发送")
+    recovered.items[0].stage = .paused
+    recovered.finish(first,outcome:result)
+    check(recovered.items[0].stage == .paused && !recovered.items[0].dispatching,"发送结束保留本人搁置状态")
+}
 let failed = recovered.capture("甲；乙")!
 recovered.arrange(failed, parts: [])
 check(recovered.items.filter({ $0.original == "甲；乙" }).count == 2, "离线保留任务")
@@ -96,7 +115,7 @@ scratch.receipt(key,number:"request")
 try storage.save(scratch)
 var interrupted = try storage.load()
 interrupted.recover()
-check(interrupted.items[0].history.last?.receipt == "request" && interrupted.items[0].stage == .unknown, "中断保留 Orca 凭据")
+check(interrupted.items[0].history.last?.receipt == "request" && interrupted.items[0].history.last?.state == .unknown && interrupted.items[0].stage == .inbox, "中断保留 Orca 凭据")
 picker.sessions.append(Session(id:"chat",target:.orca,path:"",title:"待确认"))
 picker.sessions.append(Session(id:"foreign",target:.orca,path:"/b/青松",title:"其他项目"))
 check(picker.options(scratch.items[0]).map(\.id) == ["chat"] && picker.defaults(scratch.items[0]).isEmpty, "Orca 未知归属仅能手动选择")
@@ -106,7 +125,7 @@ if case .accepted = Bridge.orcaResult(["status":"done","outcome":"success"]) { p
 
 var titled = Notebook()
 let memo = titled.capture("整理清单；复核发货单")!
-let prepared = [Part(text:"梳理库存物品",project:"",ui:false,title:"库存清单"),Part(text:"检查发货单",project:"",ui:false,title:"发货核对")]
+let prepared = [Part(text:"梳理库存物品",project:"",title:"库存清单"),Part(text:"检查发货单",project:"",title:"发货核对")]
 titled.items[0].title = "手工名称"
 titled.arrange(memo,parts:prepared)
 check(titled.items.map(\.heading) == ["手工名称","发货核对"],"整理中的手动标题只归第一项，子项采用各自标题")
@@ -117,7 +136,7 @@ let renamed = try storage.load().items[1]
 check(renamed.heading == "新名称" && renamed.text == "检查发货单" && renamed.original == "整理清单；复核发货单","改名独立保存，空名不覆盖原有标题")
 var summary = Notebook()
 let meeting = summary.capture("下午两点开青松项目的会，准备周报")!
-summary.arrange(meeting,parts:[Part(text:"下午两点开会",project:"",ui:false,title:"整理周报")],captureTitle:"青松 ｜ 会议")
+summary.arrange(meeting,parts:[Part(text:"下午两点开会",project:"",title:"整理周报")],captureTitle:"青松 ｜ 会议")
 check(summary.items[0].captureTitle == "青松|会议","单条使用原话关键词，统一半角竖线")
 summary.items[0].rename("周会")
 check(summary.items[0].heading == "周会" && summary.items[0].original.contains("下午两点"),"手动改名仍然优先")
@@ -125,17 +144,17 @@ var kinds = Notebook()
 for (prefix, expected) in [("这是我的一个任务",Kind.task),("这是针对青松项目的一个任务",.task),("这是我的一个想法",.thought),("我有一个点子",.idea)] {
     let raw = "  " + prefix + "，做动效网站"
     let key = kinds.capture(raw)!
-    kinds.arrange(key,parts:[Part(text:"做动效网站",project:"",ui:true,kind:.thought)])
+    kinds.arrange(key,parts:[Part(text:"做动效网站",project:"",kind:.thought)])
     check(kinds.items[0].category == expected && kinds.items[0].original == raw, "开头优先 " + prefix)
 }
 let mixed = kinds.capture("我有一个点子，建图库；这是我的一个想法，研究颜色；这是我的一个任务，整理清单")!
 kinds.arrange(mixed,parts:[])
 check(kinds.items.prefix(3).map(\.category) == [.idea,.thought,.task], "离线按每项开头分类")
 let spoken = kinds.capture("我有一个点子，做个画册。这是我的一个想法，也许颜色能代表心情。")!
-kinds.arrange(spoken,parts:[Part(text:"画册",project:"",ui:true),Part(text:"颜色",project:"",ui:false)])
+kinds.arrange(spoken,parts:[Part(text:"画册",project:""),Part(text:"颜色",project:"")])
 check(kinds.items.prefix(2).map(\.category) == [.idea,.thought], "听写句号分隔的多种类型")
 let split = kinds.capture("调整导出；做一个动效库")!
-kinds.arrange(split,parts:[Part(text:"导出",project:"",ui:false,kind:.task),Part(text:"动效库",project:"",ui:true,kind:.idea)])
+kinds.arrange(split,parts:[Part(text:"导出",project:"",kind:.task),Part(text:"动效库",project:"",kind:.idea)])
 check(kinds.items.prefix(2).map(\.category) == [.task,.task], "没指定类型时整组默认为任务，不按内容猜测")
 kinds.items[1].kind = .thought
 try storage.save(kinds)
@@ -143,7 +162,7 @@ let reloaded = try storage.load()
 check(reloaded.items[1].category == .thought && reloaded.items[0].category == .task, "手动分类持久且不影响同批其他项")
 let inFlight = kinds.capture("我的想法，看看风景")!
 kinds.items[0].kind = .idea
-kinds.arrange(inFlight,parts:[Part(text:"看看风景",project:"",ui:false,kind:.task)])
+kinds.arrange(inFlight,parts:[Part(text:"看看风景",project:"",kind:.task)])
 check(kinds.items[0].category == .idea, "手动选择不被整理回执覆盖")
 
 var live = Notebook()
@@ -151,15 +170,16 @@ live.items = [Item(original:"进度",text:"演示",stage:.inbox,path:"/tmp/examp
 let request = live.items[0].id
 live.begin(request,body:"演示")
 live.receipt(request,number:"session")
-check(live.items[0].stage == .received && live.items[0].stage.busy && live.items[0].thread == "session", "会话建立即显示已接收")
+check(live.items[0].history.last?.state == .received && live.items[0].busy && live.items[0].thread == "session", "会话建立即显示已接收")
 live.executing(request)
 live.begin(request,body:"重复")
-check(live.items[0].stage == .running && live.items[0].history.count == 1 && live.items[0].history[0].state == .running, "运行中不可重复提交")
+check(live.items[0].stage == .inbox && live.items[0].history.count == 1 && live.items[0].history[0].state == .running, "运行中不可重复提交")
 var interruptedCodex = live
 interruptedCodex.recover()
-check(interruptedCodex.items[0].stage == .unknown && interruptedCodex.items[0].thread == "session", "运行时重启保留会话并待核实")
+check(interruptedCodex.items[0].history.last?.state == .unknown && interruptedCodex.items[0].stage == .inbox && interruptedCodex.items[0].thread == "session", "运行时重启保留会话并待核实")
+live.items[0].stage = .done
 live.finish(request,outcome:.reply("完成","session"))
-check(live.items[0].stage == .review && live.items[0].history[0].result == "完成", "执行结束转待验收")
+check(live.items[0].stage == .done && live.items[0].history[0].result == "完成", "迟到的回复不覆盖已完成")
 let exampleID = UUID().uuidString.lowercased()
 check(CodexSession.link(exampleID)?.absoluteString == "codex://threads/" + exampleID && CodexSession.link("bad") == nil,"会话直达只接收有效编号")
 let events = Pipe()

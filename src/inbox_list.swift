@@ -6,7 +6,7 @@ enum SectionFilter: String, CaseIterable {
     func matches(_ stage:Stage) -> Bool {
         switch self {
         case .all: return true
-        case .pending: return stage == .inbox
+        case .pending: return stage == .inbox || stage == .sorting
         case .review: return stage == .review
         }
     }
