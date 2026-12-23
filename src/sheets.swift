@@ -164,7 +164,7 @@ private struct RoleSettings: View {
                                         Text(role.name.clean.isEmpty ? "未命名角色" : role.name)
                                             .lineLimit(1).padding(.horizontal,16)
                                             .frame(maxWidth:.infinity).frame(height:40)
-                                            .background(active ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.045),in:NoteOutline())
+                                            .background(active ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8,style:.continuous))
                                             .contentShape(Rectangle())
                                     }.buttonStyle(.plain).id(role.id).help(role.name)
                                         .accessibilityAddTraits(active ? .isSelected : [])
@@ -179,7 +179,7 @@ private struct RoleSettings: View {
                     } label: {
                         Label("新增角色",systemImage:"plus")
                             .frame(maxWidth:.infinity).frame(height:40)
-                            .background(Color.accentColor.opacity(0.07),in:NoteOutline())
+                            .background(Color.accentColor.opacity(0.07),in:RoundedRectangle(cornerRadius:8,style:.continuous))
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
                     .popover(isPresented:$choosingProject) {
