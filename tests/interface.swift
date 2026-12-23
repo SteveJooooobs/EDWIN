@@ -96,7 +96,11 @@ struct InterfaceCheck {
         let end = Date().addingTimeInterval(0.5)
         while Date() < end { RunLoop.main.run(until:Date().addingTimeInterval(0.05)) }
         precondition(store.book.items.count == 5)
-        store.edit(store.book.items[0].id) { $0.kind = .idea; $0.title = "青松导出异常" }
+        store.edit(store.book.items[0].id) {
+            $0.kind = .idea
+            $0.title = "青松导出异常"
+            $0.text = "排查导出文件打不开的原因，核对文件格式和预览结果，并给出复现步骤。"
+        }
         store.edit(store.book.items.last!.id) { $0.kind = .thought; $0.title = "复核上周发货" }
         store.selection = nil
         RunLoop.main.run(until:Date().addingTimeInterval(0.3))

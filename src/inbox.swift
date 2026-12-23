@@ -317,13 +317,13 @@ private struct InboxColumn: View {
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
                 .help("更多操作").accessibilityLabel("更多操作").accessibilityValue(item.category.rawValue)
         }
-        .padding(.vertical,16).padding(.trailing,8)
+        .frame(height:77).padding(.trailing,8)
         .padding(.leading,disclosure == nil ? 24 : 16)
         .background(active ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.045),in:NoteOutline())
     }
 
     private func cardContent(_ item:Item,editing:Bool) -> some View {
-        VStack(alignment:.leading,spacing:8) {
+        VStack(alignment:.leading,spacing:0) {
             HStack(spacing:8) {
                 if item.priority == .urgent { Image(systemName:"flag.fill").foregroundStyle(.orange).accessibilityLabel("紧急") }
                 if editing {
@@ -339,11 +339,12 @@ private struct InboxColumn: View {
                 } else {
                     Text(item.heading).lineLimit(1).help(item.heading)
                 }
-            }.font(.system(size:16,weight:.semibold)).frame(height:24)
+            }.font(.system(size:16,weight:.semibold))
             if !item.text.clean.isEmpty && item.text.clean.trimmingCharacters(in:.punctuationCharacters) != item.heading.trimmingCharacters(in:.punctuationCharacters) {
                 Text(item.text.clean).font(.callout).foregroundStyle(Color.primary.opacity(0.70))
                     .multilineTextAlignment(.leading).lineLimit(2).fixedSize(horizontal:false,vertical:true)
             }
+            Spacer(minLength:0)
             HStack(spacing:8) {
                 Text(item.date,format:.dateTime.hour().minute())
                 if !item.path.isEmpty { Text(item.path.basename).lineLimit(1) }
@@ -352,7 +353,7 @@ private struct InboxColumn: View {
                 Text(item.stage.title).fixedSize()
                     .foregroundStyle(item.stage == .failed ? Color.red : item.stage.dispatching || item.stage == .review ? Color.accentColor : Color.secondary)
             }.font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+        }.frame(maxWidth:.infinity,alignment:.leading).frame(height:64).contentShape(Rectangle())
     }
 
     private func saveTitle(_ id:UUID) {

@@ -2,7 +2,7 @@
 
 EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先用一句话记下任务、点子或想法。等有时间再打开收件箱，决定哪些要自己做，哪些交给 Codex，哪些先放着。
 
-**当前版本 [0.2.1](VERSION)** · macOS 本地应用 · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
+**当前版本 [0.2.2](VERSION)** · macOS 本地应用 · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
 
 ## 从记下来到做完
 
