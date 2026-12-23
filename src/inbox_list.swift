@@ -66,7 +66,7 @@ struct InboxList {
         let interval = range.interval(now:now,calendar:calendar)
         let term = query.clean
         let searched = items.filter { item in
-            return term.isEmpty || [item.text,item.original,item.path.basename].contains { $0.localizedCaseInsensitiveContains(term) }
+            return term.isEmpty || [item.heading,item.text,item.original,item.path.basename].contains { $0.localizedCaseInsensitiveContains(term) }
         }
         matches = searched.filter { interval?.contains($0.date) ?? true }
         pending = searched.filter { SectionFilter.pending.matches($0.stage) }
@@ -100,6 +100,7 @@ struct InboxList {
 }
 
 struct BoardDrag {
+    static let stretchRatio:CGFloat = 0.13
     let batch:InboxBatch
     let source:Kind
     let start:CGRect
@@ -128,9 +129,9 @@ struct BoardDrag {
     }
 
     static func column(_ kind:Kind,size:CGSize) -> CGRect {
-        let unit = size.width / 16
-        let x:CGFloat = kind == .task ? 0 : kind == .idea ? 6 : 11
-        return CGRect(x:x*unit,y:0,width:(kind == .task ? 6 : 5)*unit,height:size.height)
+        let width = size.width / 3
+        let index:CGFloat = kind == .task ? 0 : kind == .idea ? 1 : 2
+        return CGRect(x:index*width,y:0,width:width,height:size.height)
     }
 
     mutating func move(_ delta:CGSize,in size:CGSize,reduced:Bool) {
@@ -157,15 +158,15 @@ struct BoardDrag {
         lane = nil
         pull = .zero
         guard !reduced else { return }
-        let limit = start.width * 0.10
+        let limit = start.width * Self.stretchRatio
         if let dock {
             let column = Self.column(dock,size:size)
             lane = column
             let direction:CGFloat = edge == .right ? 1 : -1
-            let bound = min(limit,(column.width-32)*0.10)
+            let bound = min(limit,(column.width-32)*Self.stretchRatio)
             entryY = min(frame.midY+bound,max(frame.midY-bound,entryY))
             let dy = entryY-frame.midY
-            let extensionX = max(8,16 + direction*(column.midX-frame.midX)*0.38)
+            let extensionX = 1.3 * max(8,16 + direction*(column.midX-frame.midX)*0.38)
             let factor = bound / max(bound,hypot(extensionX,dy))
             pull = CGSize(width:direction*extensionX*factor,height:dy*factor)
         } else if hypot(delta.width,delta.height) <= limit {

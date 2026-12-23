@@ -37,7 +37,7 @@ struct Inbox: View {
                 VStack(alignment:.leading,spacing:16) {
                     HStack(spacing:16) {
                         Text("收件箱").font(.title2.bold())
-                        TextField("搜索任务、原文或项目",text:$query)
+                        TextField("搜索标题、正文或项目",text:$query)
                             .textFieldStyle(.roundedBorder).frame(width:size.size.width * 5/16)
                         Spacer()
                         if desk.refreshing { ProgressView().controlSize(.small).help("正在更新项目与会话") }
@@ -64,8 +64,7 @@ struct Inbox: View {
                             ForEach(Kind.allCases,id:\.self) { kind in
                                 let width = BoardDrag.column(kind,size:CGSize(width:size.size.width-48,height:0)).width
                                 column(kind,list:list,selected:nil)
-                                    .padding(.leading,kind == .task ? 0 : 16)
-                                    .padding(.trailing,kind == .thought ? 0 : 16)
+                                    .padding(.horizontal,16)
                                     .frame(width:width)
                                     .background(motion.drag?.target == kind ? Color.accentColor.opacity(0.07) : .clear,in:RoundedRectangle(cornerRadius:8))
                                     .overlay(alignment:.trailing) {
@@ -176,6 +175,9 @@ private struct InboxColumn: View {
     @EnvironmentObject private var motion:BoardMotion
     @State private var foldedDays: Set<Date> = []
     @State private var expanded: [UUID:Bool] = [:]
+    @State private var renaming:UUID?
+    @State private var draft = ""
+    @FocusState private var focusedTitle:UUID?
 
     private var symbol:String {
         switch kind {
@@ -272,7 +274,7 @@ private struct InboxColumn: View {
                 }
             }
         }
-        return MovableBatch(batch:batch,kind:kind,desk:desk,content:block)
+        return MovableBatch(batch:batch,kind:kind,desk:desk,editing:renaming != nil,content:block)
         .contextMenu {
             Button("复制原文") {
                 NSPasteboard.general.clearContents()
@@ -291,37 +293,72 @@ private struct InboxColumn: View {
                 }.buttonStyle(.plain).foregroundStyle(.secondary)
                     .accessibilityLabel(disclosure.wrappedValue ? "收起原文" : "展开原文")
             }
-            Button { desk.selection = item.id } label: {
-                VStack(alignment:.leading,spacing:8) {
-                    HStack(alignment:.firstTextBaseline,spacing:8) {
-                        if item.priority == .urgent { Image(systemName:"flag.fill").foregroundStyle(.orange).accessibilityLabel("紧急") }
-                        Text(item.text).lineLimit(3).font(.body.weight(.medium)).multilineTextAlignment(.leading)
-                            .fixedSize(horizontal:false,vertical:true)
-                    }
-                    HStack(spacing:8) {
-                        Text(item.date,format:.dateTime.hour().minute())
-                        if !item.path.isEmpty { Text(item.path.basename).lineLimit(1) }
-                        Spacer(minLength:0)
-                        if item.stage.dispatching { ProgressView().controlSize(.mini) }
-                        Text(item.stage.title).fixedSize()
-                            .foregroundStyle(item.stage == .failed ? Color.red : item.stage.dispatching || item.stage == .review ? Color.accentColor : Color.secondary)
-                    }.font(.caption).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity,minHeight:40,alignment:.leading).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            if renaming == item.id {
+                cardContent(item,editing:true)
+            } else {
+                Button { desk.selection = item.id } label: {
+                    cardContent(item,editing:false)
+                }.buttonStyle(.plain)
+            }
             Menu {
-                Picker("类型",selection:Binding(get:{ item.category },set:{ kind in
-                    desk.edit(item.id) { $0.kind = kind }
-                })) {
-                    ForEach(Kind.allCases,id:\.self) { type in Text(type.rawValue).tag(type) }
-                }.pickerStyle(.inline).labelsHidden()
+                Menu("分类") {
+                    Picker("分类",selection:Binding(get:{ item.category },set:{ kind in
+                        desk.edit(item.id) { $0.kind = kind }
+                    })) {
+                        ForEach(Kind.allCases,id:\.self) { type in Text(type.rawValue).tag(type) }
+                    }.pickerStyle(.inline).labelsHidden()
+                }
+                Button("重命名") {
+                    draft = item.heading
+                    renaming = item.id
+                }
             } label: {
                 Image(systemName:"ellipsis").frame(width:24,height:24).contentShape(Rectangle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
-                .help("更改类型").accessibilityLabel("更改类型").accessibilityValue(item.category.rawValue)
+                .help("更多操作").accessibilityLabel("更多操作").accessibilityValue(item.category.rawValue)
         }
-        .padding(8)
-        .padding(.leading,disclosure == nil ? 16 : 8)
+        .padding(.vertical,16).padding(.trailing,8)
+        .padding(.leading,disclosure == nil ? 24 : 16)
         .background(active ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.045),in:NoteOutline())
+    }
+
+    private func cardContent(_ item:Item,editing:Bool) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack(spacing:8) {
+                if item.priority == .urgent { Image(systemName:"flag.fill").foregroundStyle(.orange).accessibilityLabel("紧急") }
+                if editing {
+                    TextField("事项标题",text:$draft)
+                        .textFieldStyle(.plain)
+                        .focused($focusedTitle,equals:item.id)
+                        .onAppear { focusedTitle = item.id }
+                        .onSubmit { saveTitle(item.id) }
+                        .onExitCommand { renaming = nil }
+                        .onChange(of:focusedTitle) {
+                            if focusedTitle == nil { saveTitle(item.id) }
+                        }
+                } else {
+                    Text(item.heading).lineLimit(1).help(item.heading)
+                }
+            }.font(.system(size:16,weight:.semibold)).frame(height:24)
+            if !item.text.clean.isEmpty && item.text.clean.trimmingCharacters(in:.punctuationCharacters) != item.heading.trimmingCharacters(in:.punctuationCharacters) {
+                Text(item.text.clean).font(.callout).foregroundStyle(Color.primary.opacity(0.70))
+                    .multilineTextAlignment(.leading).lineLimit(2).fixedSize(horizontal:false,vertical:true)
+            }
+            HStack(spacing:8) {
+                Text(item.date,format:.dateTime.hour().minute())
+                if !item.path.isEmpty { Text(item.path.basename).lineLimit(1) }
+                Spacer(minLength:0)
+                if item.stage.dispatching { ProgressView().controlSize(.mini) }
+                Text(item.stage.title).fixedSize()
+                    .foregroundStyle(item.stage == .failed ? Color.red : item.stage.dispatching || item.stage == .review ? Color.accentColor : Color.secondary)
+            }.font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+    }
+
+    private func saveTitle(_ id:UUID) {
+        guard renaming == id else { return }
+        renaming = nil
+        if !draft.clean.isEmpty { desk.edit(id) { $0.rename(draft) } }
     }
 }
 

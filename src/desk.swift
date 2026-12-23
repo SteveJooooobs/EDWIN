@@ -32,6 +32,21 @@ final class Desk: ObservableObject {
     func start() {
         refresh()
         for item in book.items.reversed() where item.stage == .sorting { organize(item) }
+        let missing = book.items.filter { $0.title == nil && $0.stage != .sorting }
+        guard !missing.isEmpty else { return }
+        queue.async {
+            let names = Bridge().titles(missing.map(\.text))
+            guard !names.isEmpty else { return }
+            DispatchQueue.main.async {
+                self.update { book in
+                    for (item,name) in zip(missing,names) {
+                        guard let i = book.items.firstIndex(where:{ $0.id == item.id }),
+                              book.items[i].title == nil, book.items[i].text == item.text else { continue }
+                        book.items[i].rename(name)
+                    }
+                }
+            }
+        }
     }
 
     @discardableResult

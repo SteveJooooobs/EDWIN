@@ -69,6 +69,19 @@ struct Item: Codable, Identifiable {
     var offline = false
     var history: [Entry] = []
     var kind: Kind?
+    var title:String?
+    var heading:String {
+        if let title, !title.clean.isEmpty { return title }
+        let first = text.split(whereSeparator:{ "，。；！？,;\n".contains($0) }).first
+        let fallback = first.map(String.init)?.clean ?? text.clean
+        return fallback.isEmpty ? category.rawValue : String(fallback.prefix(14))
+    }
+
+    mutating func rename(_ name:String) {
+        let line = name.split(whereSeparator: \.isNewline).joined(separator:" ").clean
+        if !line.isEmpty { title = line }
+    }
+
     var category: Kind { kind ?? Kind.introduction(original) ?? .task }
 
     mutating func select(_ path: String, project: Project?) {
@@ -88,6 +101,7 @@ struct Part: Codable {
     let project: String
     let ui: Bool
     var kind: Kind?
+    var title:String?
 }
 
 enum Outcome {
@@ -143,6 +157,10 @@ struct Notebook: Codable {
             var item = original
             if offset > 0 { item.id = UUID() }
             item.text = part.text.clean
+            if offset > 0 || original.title == nil {
+                item.title = nil
+                item.rename(part.title ?? "")
+            }
             let intro = cues.count == tasks.count ? cues[offset] : nil
             item.kind = original.kind ?? intro ?? shared ?? part.kind ?? .task
             item.ui = part.ui

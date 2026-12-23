@@ -58,6 +58,7 @@ struct MovableBatch<Content:View>: View {
     let batch:InboxBatch
     let kind:Kind
     let desk:Desk
+    let editing:Bool
     let content:Content
     @EnvironmentObject private var motion:BoardMotion
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -80,7 +81,7 @@ struct MovableBatch<Content:View>: View {
                         guard frame.width > 0 else { return }
                         motion.track(value,batch:batch,kind:kind,frame:frame,content:AnyView(content),reduced:reduced)
                     }
-                    .onEnded { motion.finish($0,desk:desk,reduced:reduced) })
+                    .onEnded { motion.finish($0,desk:desk,reduced:reduced) },including:editing ? .subviews : .all)
                 .onChange(of:tracking) { if !tracking { motion.cancel(batch.id) } }
         }
     }
@@ -97,7 +98,7 @@ struct NoteOutline:Shape {
 
     func path(in rect:CGRect) -> Path {
         let w = rect.width, h = rect.height
-        let tension = min(1,hypot(pull.width,pull.height)/max(1,w*0.10))
+        let tension = min(1,hypot(pull.width,pull.height)/max(1,w*BoardDrag.stretchRatio))
         var path = Path()
         // 从右上沿顺时针绘制，两端共享曲线，反向时交换圆肩和短圆角。
         for trailing in [true,false] {

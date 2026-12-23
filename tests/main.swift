@@ -104,6 +104,17 @@ if case .unknown = Bridge.orcaResult(["status":"timed_out"]) {} else { fatalErro
 if case .failed = Bridge.orcaResult(["status":"done","outcome":"failed"]) {} else { fatalError("明确失败必须可见") }
 if case .accepted = Bridge.orcaResult(["status":"done","outcome":"success"]) { print("通过 Orca 回执分类") } else { fatalError("回执错误") }
 
+var titled = Notebook()
+let memo = titled.capture("整理清单；复核发货单")!
+let prepared = [Part(text:"梳理库存物品",project:"",ui:false,title:"库存清单"),Part(text:"检查发货单",project:"",ui:false,title:"发货核对")]
+titled.items[0].title = "手工名称"
+titled.arrange(memo,parts:prepared)
+check(titled.items.map(\.heading) == ["手工名称","发货核对"],"整理中的手动标题只归第一项，子项采用各自标题")
+titled.items[1].rename("  新名称  ")
+titled.items[1].rename("  ")
+try storage.save(titled)
+let renamed = try storage.load().items[1]
+check(renamed.heading == "新名称" && renamed.text == "检查发货单" && renamed.original == "整理清单；复核发货单","改名独立保存，空名不覆盖原有标题")
 var kinds = Notebook()
 for (prefix, expected) in [("这是我的一个任务",Kind.task),("这是针对青松项目的一个任务",.task),("这是我的一个想法",.thought),("我有一个点子",.idea)] {
     let raw = "  " + prefix + "，做动效网站"
