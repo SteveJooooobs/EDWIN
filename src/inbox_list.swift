@@ -1,0 +1,175 @@
+import Foundation
+import CoreGraphics
+
+enum SectionFilter: String, CaseIterable {
+    case all = "全部", pending = "待推进", review = "待验收"
+    func matches(_ stage:Stage) -> Bool {
+        switch self {
+        case .all: return true
+        case .pending: return stage == .inbox
+        case .review: return stage == .review
+        }
+    }
+}
+
+enum InboxRange: Hashable {
+    case today, week, month, quarter, all, date(Date)
+    var label:String {
+        switch self {
+        case .today: return "今天"
+        case .week: return "最近 7 天"
+        case .month: return "最近 30 天"
+        case .quarter: return "最近 90 天"
+        case .all: return "全部日期"
+        case .date(let date): return date.formatted(.dateTime.year().month().day())
+        }
+    }
+
+    func interval(now:Date, calendar:Calendar) -> Range<Date>? {
+        let today = calendar.startOfDay(for:now)
+        let tomorrow = calendar.date(byAdding:.day,value:1,to:today)!
+        switch self {
+        case .all: return nil
+        case .today: return today..<tomorrow
+        case .date(let date):
+            let start = calendar.startOfDay(for:date)
+            return start..<calendar.date(byAdding:.day,value:1,to:start)!
+        case .week, .month, .quarter:
+            let days = self == .week ? 7 : self == .month ? 30 : 90
+            return calendar.date(byAdding:.day,value:1-days,to:today)!..<tomorrow
+        }
+    }
+}
+
+struct InboxBatch: Identifiable {
+    let id: UUID
+    let original: String
+    let date: Date
+    var tasks: [Item]
+}
+
+struct InboxDay: Identifiable {
+    let id: Date
+    let batches: [InboxBatch]
+    var count:Int { batches.reduce(0) { $0 + $1.tasks.count } }
+}
+
+struct InboxList {
+    let items: [Item]
+    private let calendar: Calendar
+    var days:[InboxDay] { grouped(items) }
+    private let matches: [Item]
+    private let pending: [Item]
+
+    init(items:[Item], range:InboxRange, filter:SectionFilter, query:String, now:Date, calendar:Calendar = .current) {
+        self.calendar = calendar
+        let interval = range.interval(now:now,calendar:calendar)
+        let term = query.clean
+        let searched = items.filter { item in
+            return term.isEmpty || [item.text,item.original,item.path.basename].contains { $0.localizedCaseInsensitiveContains(term) }
+        }
+        matches = searched.filter { interval?.contains($0.date) ?? true }
+        pending = searched.filter { SectionFilter.pending.matches($0.stage) }
+        let visible = filter == .pending ? pending : matches.filter { filter.matches($0.stage) }
+        self.items = visible.sorted { $0.date > $1.date }
+    }
+
+    func days(for kind:Kind) -> [InboxDay] {
+        grouped(items.filter { $0.category == kind })
+    }
+
+    private func grouped(_ items:[Item]) -> [InboxDay] {
+        var batches: [InboxBatch] = []
+        var indices: [UUID:Int] = [:]
+        for item in items {
+            let id = item.captureID ?? item.id
+            if let index = indices[id] {
+                batches[index].tasks.append(item)
+            } else {
+                indices[id] = batches.count
+                batches.append(InboxBatch(id:id,original:item.original,date:item.date,tasks:[item]))
+            }
+        }
+        let groups = Dictionary(grouping:batches) { calendar.startOfDay(for:$0.date) }
+        return groups.keys.sorted(by:>).map { InboxDay(id:$0,batches:groups[$0]!) }
+    }
+
+    func count(_ filter:SectionFilter) -> Int {
+        filter == .pending ? pending.count : matches.lazy.filter { filter.matches($0.stage) }.count
+    }
+}
+
+struct BoardDrag {
+    let batch:InboxBatch
+    let source:Kind
+    let start:CGRect
+    var frame:CGRect
+    enum Edge { case left, right }
+    private(set) var dock:Kind?
+    private(set) var edge:Edge = .left
+    private(set) var departed = false
+    private(set) var lane:CGRect?
+    var target:Kind? { dock == source ? nil : dock }
+    var bodyFrame:CGRect {
+        guard let lane else { return frame.offsetBy(dx:pull.width*0.40,dy:pull.height*0.40) }
+        let width = lane.width - 32
+        let wall = edge == .right ? lane.maxX-width : lane.minX
+        return CGRect(x:wall-pull.width,y:frame.minY+pull.height*0.40,width:width,height:frame.height)
+    }
+    var grabY:CGFloat = 0
+    var pull = CGSize.zero
+    private(set) var entryY:CGFloat = 0
+
+    static func accepts(_ card:CGRect,in column:CGRect,held:Bool) -> Bool {
+        let overlap = card.intersection(column)
+        guard !overlap.isNull, card.width > 0, card.height > 0 else { return false }
+        let fraction = overlap.width * overlap.height / (card.width * card.height)
+        return held ? fraction > 0.70 : fraction >= 0.80
+    }
+
+    static func column(_ kind:Kind,size:CGSize) -> CGRect {
+        let unit = size.width / 16
+        let x:CGFloat = kind == .task ? 0 : kind == .idea ? 6 : 11
+        return CGRect(x:x*unit,y:0,width:(kind == .task ? 6 : 5)*unit,height:size.height)
+    }
+
+    mutating func move(_ delta:CGSize,in size:CGSize,reduced:Bool) {
+        let previousX = frame.midX
+        frame = start.offsetBy(dx:delta.width,dy:delta.height)
+        // 过高的展开组按手指所在的可见部分判断，吸附变形不影响命中范围。
+        var hit = frame
+        if frame.height > size.height {
+            hit.size.height = size.height
+            hit.origin.y += min(max(0,grabY-size.height/2),frame.height-size.height)
+        }
+        let previous = dock
+        if !departed && !Self.accepts(hit,in:Self.column(source,size:size),held:true) {
+            departed = true
+        }
+        dock = Kind.allCases.first {
+            ($0 != source || departed) && Self.accepts(hit,in:Self.column($0,size:size),held:previous == $0)
+        }
+        // 只在重新进栏时改变吸附边，回程不依赖最初的出发栏。
+        if dock != previous {
+            edge = frame.midX > previousX ? .right : .left
+            entryY = frame.midY
+        }
+        lane = nil
+        pull = .zero
+        guard !reduced else { return }
+        let limit = start.width * 0.10
+        if let dock {
+            let column = Self.column(dock,size:size)
+            lane = column
+            let direction:CGFloat = edge == .right ? 1 : -1
+            let bound = min(limit,(column.width-32)*0.10)
+            entryY = min(frame.midY+bound,max(frame.midY-bound,entryY))
+            let dy = entryY-frame.midY
+            let extensionX = max(8,16 + direction*(column.midX-frame.midX)*0.38)
+            let factor = bound / max(bound,hypot(extensionX,dy))
+            pull = CGSize(width:direction*extensionX*factor,height:dy*factor)
+        } else if hypot(delta.width,delta.height) <= limit {
+            pull = CGSize(width:-delta.width,height:-delta.height)
+        }
+    }
+}

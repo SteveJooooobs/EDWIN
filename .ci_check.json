@@ -1,0 +1,5 @@
+{
+  "language": "swift",
+  "language_approval": "docs/project/requirements.md",
+  "test_command": ["bash", "tests/run.sh"]
+}

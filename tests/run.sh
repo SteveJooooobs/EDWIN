@@ -1,0 +1,9 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p .build
+swiftc src/model.swift src/storage.swift src/bridge.swift src/codex_session.swift tests/main.swift -o .build/check
+.build/check "$@"
+
+swiftc src/model.swift src/storage.swift src/inbox_list.swift tests/inbox.swift -o .build/check-inbox
+.build/check-inbox
