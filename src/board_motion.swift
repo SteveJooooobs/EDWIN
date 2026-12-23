@@ -132,7 +132,7 @@ struct DragPreview: View {
     var body:some View {
         let frame = drag.bodyFrame
         let pinned = drag.lane != nil
-        let grouped = drag.batch.tasks.count > 1
+        let grouped = drag.batch.showsHeader
         let stretch = CGSize(width:pinned ? drag.pull.width : min(6,drag.pull.width*0.60),
                              height:drag.pull.height*0.60)
         let outline = NoteOutline(pull:stretch,right:pinned && drag.edge == .right ? 1 : 0)

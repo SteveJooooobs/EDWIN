@@ -70,7 +70,10 @@ struct Item: Codable, Identifiable {
     var history: [Entry] = []
     var kind: Kind?
     var title:String?
+    var captureTitle:String?
+    var customTitle:String?
     var heading:String {
+        if let customTitle { return customTitle }
         if let title, !title.clean.isEmpty { return title }
         let first = text.split(whereSeparator:{ "，。；！？,;\n".contains($0) }).first
         let fallback = first.map(String.init)?.clean ?? text.clean
@@ -79,7 +82,13 @@ struct Item: Codable, Identifiable {
 
     mutating func rename(_ name:String) {
         let line = name.split(whereSeparator: \.isNewline).joined(separator:" ").clean
-        if !line.isEmpty { title = line }
+        if !line.isEmpty { customTitle = line }
+    }
+
+    mutating func setCaptureTitle(_ value:String?) {
+        let words = (value ?? "").replacingOccurrences(of:"｜",with:"|")
+            .components(separatedBy:"|").map(\.clean).filter { !$0.isEmpty }
+        if !words.isEmpty { captureTitle = words.joined(separator:"|") }
     }
 
     var category: Kind { kind ?? Kind.introduction(original) ?? .task }
@@ -94,6 +103,11 @@ struct Item: Codable, Identifiable {
         history.append(Entry(path: path, role: role, target: target, thread: thread, body: "", state: stage, result: content))
         self.stage = stage
     }
+}
+
+struct Arrangement:Decodable {
+    var captureTitle:String?
+    var items:[Part] = []
 }
 
 struct Part: Codable {
@@ -140,7 +154,7 @@ struct Notebook: Codable {
         return matches.count == 1 ? matches[0] : ""
     }
 
-    mutating func arrange(_ id: UUID, parts: [Part]) {
+    mutating func arrange(_ id: UUID, parts: [Part],captureTitle:String? = nil) {
         guard let index = items.firstIndex(where: { $0.id == id && $0.stage == .sorting }) else { return }
         let original = items[index]
         let valid = parts.filter { !$0.text.clean.isEmpty }
@@ -157,10 +171,9 @@ struct Notebook: Codable {
             var item = original
             if offset > 0 { item.id = UUID() }
             item.text = part.text.clean
-            if offset > 0 || original.title == nil {
-                item.title = nil
-                item.rename(part.title ?? "")
-            }
+            if offset > 0 { item.customTitle = nil }
+            if offset > 0 || original.title == nil { item.title = part.title?.clean }
+            item.setCaptureTitle(captureTitle)
             let intro = cues.count == tasks.count ? cues[offset] : nil
             item.kind = original.kind ?? intro ?? shared ?? part.kind ?? .task
             item.ui = part.ui

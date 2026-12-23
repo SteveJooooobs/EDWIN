@@ -60,7 +60,7 @@ if CommandLine.arguments.contains("--catalog") {
     print("本机项目",catalog.paths.count,"Codex 会话",catalog.sessions.filter{$0.target == .codex}.count,"Orca 会话",catalog.sessions.filter{$0.target == .orca}.count)
 }
 if CommandLine.arguments.contains("--live") {
-    let parts = bridge.sort(raw, projects:["青松"])
+    let parts = bridge.sort(raw, projects:["青松"]).items
     print("真实整理",parts.map { $0.text })
     check(parts.count == 2 && parts.first?.project == "青松", "真实在线整理")
     var item = Item(original:raw, text:"虚构测试", stage:.inbox, path:folder.resolvingSymlinksInPath().path)
@@ -115,6 +115,12 @@ titled.items[1].rename("  ")
 try storage.save(titled)
 let renamed = try storage.load().items[1]
 check(renamed.heading == "新名称" && renamed.text == "检查发货单" && renamed.original == "整理清单；复核发货单","改名独立保存，空名不覆盖原有标题")
+var summary = Notebook()
+let meeting = summary.capture("下午两点开青松项目的会，准备周报")!
+summary.arrange(meeting,parts:[Part(text:"下午两点开会",project:"",ui:false,title:"整理周报")],captureTitle:"青松 ｜ 会议")
+check(summary.items[0].captureTitle == "青松|会议","单条使用原话关键词，统一半角竖线")
+summary.items[0].rename("周会")
+check(summary.items[0].heading == "周会" && summary.items[0].original.contains("下午两点"),"手动改名仍然优先")
 var kinds = Notebook()
 for (prefix, expected) in [("这是我的一个任务",Kind.task),("这是针对青松项目的一个任务",.task),("这是我的一个想法",.thought),("我有一个点子",.idea)] {
     let raw = "  " + prefix + "，做动效网站"

@@ -18,9 +18,9 @@ final class Desk: ObservableObject {
     private let storage: Storage
     private let queue = DispatchQueue(label:"local.personal.organize",qos:.utility)
 
-    private let sorter: (String,[String]) -> [Part]
+    private let sorter: (String,[String]) -> Arrangement
 
-    init(storage: Storage, sorter: @escaping (String,[String]) -> [Part] = Bridge().sort) throws {
+    init(storage: Storage, sorter: @escaping (String,[String]) -> Arrangement = Bridge().sort) throws {
         self.sorter = sorter
         self.storage = storage
         var saved = try storage.load()
@@ -32,17 +32,20 @@ final class Desk: ObservableObject {
     func start() {
         refresh()
         for item in book.items.reversed() where item.stage == .sorting { organize(item) }
-        let missing = book.items.filter { $0.title == nil && $0.stage != .sorting }
+        var seen = Set<UUID>()
+        let missing = book.items.filter {
+            $0.captureTitle == nil && $0.stage != .sorting && seen.insert($0.captureID ?? $0.id).inserted
+        }
         guard !missing.isEmpty else { return }
         queue.async {
-            let names = Bridge().titles(missing.map(\.text))
+            let names = Bridge().titles(missing.map(\.original))
             guard !names.isEmpty else { return }
+            let titles = Dictionary(uniqueKeysWithValues:zip(missing.map { $0.captureID ?? $0.id },names))
             DispatchQueue.main.async {
                 self.update { book in
-                    for (item,name) in zip(missing,names) {
-                        guard let i = book.items.firstIndex(where:{ $0.id == item.id }),
-                              book.items[i].title == nil, book.items[i].text == item.text else { continue }
-                        book.items[i].rename(name)
+                    for i in book.items.indices where book.items[i].captureTitle == nil {
+                        let id = book.items[i].captureID ?? book.items[i].id
+                        book.items[i].setCaptureTitle(titles[id])
                     }
                 }
             }
@@ -89,10 +92,10 @@ final class Desk: ObservableObject {
     private func organize(_ item: Item) {
         let names = Array(Set(book.projects.flatMap { [$0.key.basename,$0.value.alias] }.filter { !$0.isEmpty })).sorted()
         queue.async { [sorter] in
-            let parts = sorter(item.original,names)
+            let result = sorter(item.original,names)
             DispatchQueue.main.async {
-                self.update { $0.arrange(item.id,parts:parts) }
-                log.info("整理完成 · \(parts.count) 项")
+                self.update { $0.arrange(item.id,parts:result.items,captureTitle:result.captureTitle) }
+                log.info("整理完成 · \(result.items.count) 项")
             }
         }
     }

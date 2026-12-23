@@ -13,7 +13,7 @@ struct InboxCheck {
         var book = Notebook()
         let note = "原文甲；原文乙"
         let id = book.capture(note)!
-        book.arrange(id,parts:[Part(text:"调整导出",project:"",ui:false),Part(text:"查订单",project:"",ui:false)])
+        book.arrange(id,parts:[Part(text:"调整导出",project:"",ui:false),Part(text:"查订单",project:"",ui:false)],captureTitle:"青松 | 表格回填")
         let other = book.capture(note)!
         book.arrange(other,parts:[Part(text:"再次记录",project:"",ui:false)])
         for i in book.items.indices { book.items[i].date = now }
@@ -74,6 +74,12 @@ struct InboxCheck {
         book.items[0].title = "绘制路线图"
         precondition(list(.today,.all,"路线图").items.first?.id == book.items[0].id)
         print("通过 自定义标题搜索")
+        precondition(list(.today,.all,"青松|表格回填").items.count == 2)
+        let filteredGroup = list(.today,.review,"青松|表格回填").days(for:.idea)[0].batches[0]
+        precondition(filteredGroup.showsHeader && filteredGroup.heading == "青松|表格回填")
+        precondition(filteredGroup.tasks.count == 1 && filteredGroup.tasks[0].heading == "调整导出")
+        precondition(filteredGroup.original == note && filteredGroup.id == id)
+        print("通过 筛选后保留组标题，按标题检索不会混入同文的另一批")
         let area = CGSize(width:960,height:500)
         let columns = Kind.allCases.map { BoardDrag.column($0,size:area) }
         precondition(columns.map(\.width) == [320,320,320] && columns.map(\.minX) == [0,320,640])

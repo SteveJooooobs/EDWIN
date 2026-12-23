@@ -174,7 +174,6 @@ private struct InboxColumn: View {
     let showAll:Bool
     @EnvironmentObject private var motion:BoardMotion
     @State private var foldedDays: Set<Date> = []
-    @State private var expanded: [UUID:Bool] = [:]
     @State private var renaming:UUID?
     @State private var draft = ""
     @FocusState private var focusedTitle:UUID?
@@ -225,7 +224,7 @@ private struct InboxColumn: View {
             }
         }
         .onChange(of:days.map(\.id)) { foldedDays.removeAll() }
-        .onChange(of:showAll) { expanded.removeAll(); foldedDays.removeAll() }
+        .onChange(of:showAll) { foldedDays.removeAll() }
     }
 
     private func dayHeader(_ day:InboxDay) -> some View {
@@ -248,30 +247,18 @@ private struct InboxColumn: View {
     }
 
     private func batchView(_ batch:InboxBatch) -> some View {
-        let single = batch.tasks.count == 1
-        let selected = batch.tasks.contains { $0.id == desk.selection }
-        let open = expanded[batch.id] ?? (!single && (selected || showAll || batch.tasks.contains { $0.stage.dispatching }))
         let block = VStack(alignment:.leading,spacing:8) {
-            if single, let item = batch.tasks.first {
-                card(item,disclosure:Binding(get:{ open },set:{ expanded[batch.id] = $0 }))
-                if open {
-                    Text(batch.original.clean).font(.callout).textSelection(.enabled)
-                        .foregroundStyle(.secondary).padding(.horizontal,8)
-                }
-            } else {
-                Button { expanded[batch.id] = !open } label: {
-                    HStack(alignment:.firstTextBaseline,spacing:8) {
-                        Image(systemName:open ? "chevron.down" : "chevron.right").font(.caption)
-                        Text(batch.original.clean).lineLimit(open ? nil : 2).multilineTextAlignment(.leading)
-                            .fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
-                        Text("\(batch.tasks.count) 项").font(.caption).foregroundStyle(.secondary)
-                    }.padding(.vertical,8).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityValue(open ? "已展开" : "已收起")
-                if open {
-                    VStack(spacing:8) {
-                        ForEach(batch.tasks) { item in card(item,disclosure:nil) }
-                    }.padding(.leading,8).overlay(alignment:.leading) { Color(nsColor:.separatorColor).frame(width:1) }
-                }
+            if batch.showsHeader {
+                HStack(spacing:8) {
+                    Text(batch.heading).font(.headline).lineLimit(1).help(batch.heading)
+                    Spacer(minLength:0)
+                    Text("\(batch.tasks.count) 项").font(.caption).foregroundStyle(.secondary)
+                }.frame(height:24)
+                VStack(spacing:8) {
+                    ForEach(batch.tasks) { item in card(item,heading:item.heading) }
+                }.padding(.leading,8).overlay(alignment:.leading) { Color(nsColor:.separatorColor).frame(width:1) }
+            } else if let item = batch.tasks.first {
+                card(item,heading:batch.heading)
             }
         }
         return MovableBatch(batch:batch,kind:kind,desk:desk,editing:renaming != nil,content:block)
@@ -283,21 +270,14 @@ private struct InboxColumn: View {
         }
     }
 
-    private func card(_ item:Item,disclosure:Binding<Bool>?) -> some View {
+    private func card(_ item:Item,heading:String) -> some View {
         let active = item.id == desk.selection
         return HStack(alignment:.top,spacing:8) {
-            if let disclosure {
-                Button { disclosure.wrappedValue.toggle() } label: {
-                    Image(systemName:disclosure.wrappedValue ? "chevron.down" : "chevron.right")
-                        .font(.caption).frame(width:16,height:24).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(.secondary)
-                    .accessibilityLabel(disclosure.wrappedValue ? "收起原文" : "展开原文")
-            }
             if renaming == item.id {
-                cardContent(item,editing:true)
+                cardContent(item,heading:heading,editing:true)
             } else {
                 Button { desk.selection = item.id } label: {
-                    cardContent(item,editing:false)
+                    cardContent(item,heading:heading,editing:false)
                 }.buttonStyle(.plain)
             }
             Menu {
@@ -309,7 +289,7 @@ private struct InboxColumn: View {
                     }.pickerStyle(.inline).labelsHidden()
                 }
                 Button("重命名") {
-                    draft = item.heading
+                    draft = heading
                     renaming = item.id
                 }
             } label: {
@@ -318,11 +298,11 @@ private struct InboxColumn: View {
                 .help("更多操作").accessibilityLabel("更多操作").accessibilityValue(item.category.rawValue)
         }
         .frame(height:77).padding(.trailing,8)
-        .padding(.leading,disclosure == nil ? 24 : 16)
+        .padding(.leading,24)
         .background(active ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.045),in:NoteOutline())
     }
 
-    private func cardContent(_ item:Item,editing:Bool) -> some View {
+    private func cardContent(_ item:Item,heading:String,editing:Bool) -> some View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:8) {
                 if item.priority == .urgent { Image(systemName:"flag.fill").foregroundStyle(.orange).accessibilityLabel("紧急") }
@@ -337,10 +317,10 @@ private struct InboxColumn: View {
                             if focusedTitle == nil { saveTitle(item.id) }
                         }
                 } else {
-                    Text(item.heading).lineLimit(1).help(item.heading)
+                    Text(heading).lineLimit(1).help(heading)
                 }
             }.font(.system(size:16,weight:.semibold))
-            if !item.text.clean.isEmpty && item.text.clean.trimmingCharacters(in:.punctuationCharacters) != item.heading.trimmingCharacters(in:.punctuationCharacters) {
+            if !item.text.clean.isEmpty && item.text.clean.trimmingCharacters(in:.punctuationCharacters) != heading.trimmingCharacters(in:.punctuationCharacters) {
                 Text(item.text.clean).font(.callout).foregroundStyle(Color.primary.opacity(0.70))
                     .multilineTextAlignment(.leading).lineLimit(2).fixedSize(horizontal:false,vertical:true)
             }

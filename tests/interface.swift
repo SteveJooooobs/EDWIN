@@ -32,14 +32,14 @@ struct InterfaceCheck {
         print("通过 回执链接、中文空格、相对路径、文件格式与网页地址")
         var book = Notebook()
         let id = book.capture("青松导出打不开；整理访谈")!
-        book.arrange(id,parts:[Part(text:"修复导出乱码",project:"",ui:true),Part(text:"整理访谈",project:"",ui:false)])
+        book.arrange(id,parts:[Part(text:"修复导出乱码",project:"",ui:true),Part(text:"整理访谈",project:"",ui:false)],captureTitle:"青松|项目复盘")
         book.items[1].stage = .review
         book.items[0].path = folder.path
         book.projects[folder.path] = Project(alias:"演示项目")
         let yesterday = Calendar.current.date(byAdding:.day,value:-1,to:Date())!
         book.items.append(Item(original:"复核上周发货数据",date:yesterday,text:"核对发货单",stage:.done))
         try storage.save(book)
-        let store = try Desk(storage:storage, sorter:{ _,_ in [] })
+        let store = try Desk(storage:storage, sorter:{ _,_ in Arrangement() })
         var shortcut = ModifierTrigger()
         let original = ShortcutPair().quick
         precondition(!shortcut.pressed(original,flags:[.control,.option]))
@@ -111,8 +111,8 @@ struct InterfaceCheck {
             try bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/" + name + ".png"))
         }
         try snapshot("board")
-        func mouse(_ type:NSEvent.EventType,_ x:CGFloat) {
-            let point = CGPoint(x:x,y:windows.inbox.contentView!.bounds.height-208)
+        func mouse(_ type:NSEvent.EventType,_ x:CGFloat,_ y:CGFloat = 208) {
+            let point = CGPoint(x:x,y:windows.inbox.contentView!.bounds.height-y)
             let event = NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],
                 timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:windows.inbox.windowNumber,
                 context:nil,eventNumber:1,clickCount:1,pressure:1)!
@@ -130,7 +130,12 @@ struct InterfaceCheck {
         mouse(.leftMouseUp,120)
         precondition(store.selection == firstTask,"下一次单击仍可打开详情")
         print("通过 拖到点子再回原位松手，随后正常点击")
-        store.selection = id
+        store.selection = nil
+        RunLoop.main.run(until:Date().addingTimeInterval(0.25))
+        mouse(.leftMouseDown,120,336)
+        mouse(.leftMouseUp,120,336)
+        precondition(store.selection == id,"直接点开组内第一项")
+        print("通过 无须展开即可点进子任务")
         store.update {
             $0.begin(id,body:"虚构演示")
             $0.receipt(id,number:"12345678-1234-4567-9876-123456789012")
