@@ -25,10 +25,23 @@ final class CapturePanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
+final class InboxWindow: NSWindow {
+    override func sendEvent(_ event:NSEvent) {
+        if event.type == .leftMouseDown, let editor = firstResponder as? NSTextView,
+           editor.isEditable, !editor.isFieldEditor {
+            let area = editor.enclosingScrollView ?? editor
+            if !area.visibleRect.contains(area.convert(event.locationInWindow,from:nil)) {
+                makeFirstResponder(nil)
+            }
+        }
+        super.sendEvent(event)
+    }
+}
+
 @MainActor
 final class Windows: NSObject, NSTextViewDelegate {
     let store: Desk
-    let inbox = NSWindow(contentRect:NSRect(x:0,y:0,width:1056,height:704),styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
+    let inbox = InboxWindow(contentRect:NSRect(x:0,y:0,width:1056,height:704),styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
     let panel = CapturePanel(contentRect:NSRect(x:0,y:0,width:576,height:240),styleMask:[.titled,.fullSizeContentView,.nonactivatingPanel],backing:.buffered,defer:false)
     let input = CaptureInput()
     private var previous: NSRunningApplication?

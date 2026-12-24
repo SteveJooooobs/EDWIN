@@ -236,7 +236,7 @@ struct InterfaceCheck {
         }
         let width = view.bounds.width
         let height = view.bounds.height
-        guard let editor = textEditors(view).first(where:{ $0.string.isEmpty }) else { fatalError("找不到评论框") }
+        guard let editor = textEditors(view).first(where:{ $0.string.isEmpty }) else { fatalError("找不到批注框") }
         windows.inbox.makeFirstResponder(editor)
         editor.insertText("追加一条记录",replacementRange:NSRange(location:0,length:0))
         RunLoop.main.run(until:Date().addingTimeInterval(0.1))
@@ -246,7 +246,7 @@ struct InterfaceCheck {
         let commented = try storage.load()
         precondition(commented.items.first(where:{ $0.id == id })?.comments?.last?.text == "追加一条记录")
         precondition(commented.items.first(where:{ $0.id == id })?.stage == .inbox)
-        print("通过 输入评论、点击保存、重读数据与状态")
+        print("通过 输入批注、点击保存、重读数据与状态")
 
         click(width-78,406)
         for include in [true,false] {
@@ -254,14 +254,14 @@ struct InterfaceCheck {
             RunLoop.main.run(until:Date().addingTimeInterval(0.2))
             guard let sheet = windows.inbox.attachedSheet,
                   let preview = textEditors(sheet.contentView!).first else { fatalError("未打开预览") }
-            precondition(preview.string.contains("导出文件有空行时错位") == include && !preview.string.contains("周五联系"),"预览只带本次勾选的评论")
+            precondition(preview.string.contains("导出文件有空行时错位") == include && !preview.string.contains("周五联系"),"预览只带本次勾选的批注")
             let escape = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
                 windowNumber:sheet.windowNumber,context:nil,characters:"\u{1b}",charactersIgnoringModifiers:"\u{1b}",isARepeat:false,keyCode:53)!
             app.sendEvent(escape)
             RunLoop.main.run(until:Date().addingTimeInterval(0.4))
             precondition(windows.inbox.attachedSheet == nil && store.book.items.first(where:{ $0.id == id })?.history.count == 1,"取消不发送")
         }
-        print("通过 手选评论、取消不发送、重新预览不保留选择")
+        print("通过 手选批注、取消不发送、重新预览不保留选择")
         store.selection = nil
         let sibling = store.book.items.first { $0.captureID == id && $0.id != id }!.id
         store.edit(sibling) { $0.stage = .done }

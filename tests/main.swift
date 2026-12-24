@@ -35,9 +35,9 @@ book.projects["/a/青松"]?.alias = "松林"
 check(book.projectPaths(matching:"松林") == ["/a/青松"] && book.projectPaths(matching:"青松").count == 2,"同名项目可按别名和目录搜索")
 check(book.presets(for:"/a/青松").count == 1 && book.presets(for:"/b/青松").count == 4,"项目角色隔离及默认角色")
 let plain = book.prompt(book.items[0])
-check(plain.contains("通用要求") && !plain.contains("设计") && !plain.contains("配色") && !plain.contains("评论") && !plain.contains("整理访谈"),"只使用通用提示词，评论默认不发送")
+check(plain.contains("通用要求") && !plain.contains("设计") && !plain.contains("配色") && !plain.contains("批注") && !plain.contains("整理访谈"),"只使用通用提示词，批注默认不发送")
 let selected = book.prompt(book.items[0],selected:[comment.id])
-check(selected.contains(comment.text) && !selected.contains("周五联系") && !book.prompt(book.items[1],selected:[comment.id]).contains(comment.text),"仅带入当前子任务手选评论")
+check(selected.contains("批注\n" + comment.text) && !selected.contains("周五联系") && !book.prompt(book.items[1],selected:[comment.id]).contains(comment.text),"仅带入当前子任务手选批注")
 for stage in Stage.manual {
     book.items[0].stage = stage
     book.begin(first,body:book.prompt(book.items[0]))
@@ -53,7 +53,7 @@ var recovered = try storage.load()
 recovered.recover()
 check(recovered.items[0].stage == .inbox && recovered.items[0].history.last?.state == .unknown && recovered.items[0].history.count == 5, "中断保留每轮预览，禁止自动重发")
 check(recovered.items[0].original == raw && recovered.items[0].priority == .urgent, "修改后仍能找到原文")
-check(recovered.items[0].comments?.last?.id == comment.id && recovered.items[1].comments == nil && recovered.presets(for:"/a/青松").first?.name == "设计师","重启保留评论和独立角色")
+check(recovered.items[0].comments?.last?.id == comment.id && recovered.items[1].comments == nil && recovered.presets(for:"/a/青松").first?.name == "设计师","重启保留批注和独立角色")
 for legacy in ["发送中","执行中","待决定","发送失败","待核实","Codex 已接收"] {
     let stage = try JSONDecoder().decode(Stage.self,from:JSONEncoder().encode(legacy))
     check(stage == .inbox,"旧状态恢复为待办 " + legacy)

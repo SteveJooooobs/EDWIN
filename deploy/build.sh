@@ -12,6 +12,11 @@ if [[ "${1:-}" == --shortcuts ]]; then
     .build/check-shortcuts
     exit
 fi
+if [[ "${1:-}" == --groups ]]; then
+    swiftc "${flags[@]}" src/*.swift tests/groups.swift -o .build/check-groups
+    .build/check-groups
+    exit
+fi
 if [[ "${1:-}" == --interface ]]; then
     swiftc "${flags[@]}" src/*.swift tests/interface.swift -o .build/interface
     .build/interface

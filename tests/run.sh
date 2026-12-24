@@ -1,6 +1,9 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
+if [[ "${EDWIN_TEST_SCOPE:-}" == groups ]]; then
+    exec bash deploy/build.sh --groups
+fi
 mkdir -p .build
 swiftc src/model.swift src/storage.swift src/bridge.swift src/agents.swift src/codex_session.swift tests/main.swift -o .build/check
 .build/check "$@"

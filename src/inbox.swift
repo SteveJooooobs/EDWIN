@@ -8,6 +8,7 @@ struct Inbox: View {
     @State private var range = InboxRange.week
     @State private var now = Date()
     @State private var query = ""
+    @State private var foldedGroups:Set<UUID> = []
     @State private var settings = false
     @State private var calendarOpen = false
     @State private var picked = Date()
@@ -108,7 +109,9 @@ struct Inbox: View {
                     }
             }
         }
+        .onChange(of:query) { foldedGroups.removeAll() }
         .onChange(of:filter) {
+            foldedGroups.removeAll()
             burst = nil
             guard filter == .done else { return }
             let ids = list.unseen
@@ -145,7 +148,7 @@ struct Inbox: View {
             // 手动改变状态后，详情留在当前事项，返回三栏时仍按原条件筛选。
             days = InboxList(items:[selected]+list.items,range:.all,filter:.all,query:"",now:now).days(for:kind)
         }
-        return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty,byCompletion:filter == .done)
+        return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty,byCompletion:filter == .done,foldedGroups:$foldedGroups)
             .id(kind)
     }
 
@@ -223,6 +226,7 @@ private struct InboxColumn: View {
     let now:Date
     let showAll:Bool
     let byCompletion:Bool
+    @Binding var foldedGroups:Set<UUID>
     private var foldDone:Bool { kind == .task && !showAll }
     @State private var expanded:Set<UUID> = []
     @EnvironmentObject private var motion:BoardMotion
@@ -314,21 +318,26 @@ private struct InboxColumn: View {
     private func batchView(_ batch:InboxBatch) -> some View {
         let completed = foldDone ? batch.completed : []
         let remaining = foldDone ? batch.remaining : batch.tasks
+        let done = remaining.isEmpty
+        let open = done ? expanded.contains(batch.id) : !foldedGroups.contains(batch.id)
         let block = VStack(alignment:.leading,spacing:8) {
-            if remaining.isEmpty {
+            if batch.showsHeader {
+                groupHeader(batch,open:open,done:done)
+                if open {
+                    VStack(spacing:8) {
+                        ForEach(done ? completed : remaining) { item in card(item,heading:item.heading) }
+                        if !done && !completed.isEmpty { disclosure(batch,items:completed,whole:false) }
+                    }.padding(.leading,16)
+                }
+            } else if remaining.isEmpty {
                 disclosure(batch,items:completed,whole:true)
-            } else if batch.showsHeader {
-                HStack(spacing:8) {
-                    Text(batch.heading).font(.headline).lineLimit(1).help(batch.heading)
-                    Spacer(minLength:0)
-                    Text("\(batch.tasks.count) 项").font(.caption).foregroundStyle(.secondary)
-                }.frame(height:24).padding(.leading,16)
-                VStack(spacing:8) {
-                    ForEach(remaining) { item in card(item,heading:item.heading) }
-                    if !completed.isEmpty { disclosure(batch,items:completed,whole:false) }
-                }.padding(.leading,8).overlay(alignment:.leading) { Color(nsColor:.separatorColor).frame(width:1) }
             } else if let item = remaining.first {
                 card(item,heading:batch.heading)
+            }
+        }
+        .background(alignment:.leading) {
+            if batch.showsHeader && open {
+                Color.secondary.opacity(0.35).frame(width:1).frame(width:8).padding(.top,16)
             }
         }
         return MovableBatch(batch:batch,kind:kind,desk:desk,editing:renaming != nil,content:block)
@@ -338,6 +347,45 @@ private struct InboxColumn: View {
                 NSPasteboard.general.setString(batch.original,forType:.string)
             }
         }
+    }
+
+    private func groupHeader(_ batch:InboxBatch,open:Bool,done:Bool) -> some View {
+        Button {
+            if done {
+                if open { expanded.remove(batch.id) } else { expanded.insert(batch.id) }
+            } else {
+                if open { foldedGroups.insert(batch.id) } else { foldedGroups.remove(batch.id) }
+            }
+        } label: {
+            GeometryReader { geo in
+                HStack(spacing:8) {
+                    Circle().fill(.secondary).frame(width:8,height:8)
+                    ViewThatFits(in:.horizontal) {
+                        Text(batch.heading).fixedSize()
+                        GeometryReader { area in
+                            Text(batch.heading).fixedSize()
+                                .frame(width:area.size.width,height:area.size.height,alignment:.leading)
+                                .clipped()
+                                .mask {
+                                    HStack(spacing:0) {
+                                        Color.black
+                                        LinearGradient(colors:[.black,.clear],startPoint:.leading,endPoint:.trailing).frame(width:24)
+                                    }
+                                }
+                        }
+                    }
+                    .font(.headline).lineLimit(1).padding(.horizontal,16)
+                    .frame(width:(geo.size.width-16)*2/3,height:32,alignment:.leading)
+                    .background(Color.primary.opacity(0.08).gradient,in:Capsule())
+                    .overlay(Capsule().strokeBorder(.primary.opacity(0.08)))
+                    Spacer(minLength:0)
+                    Text("\(batch.tasks.count) 项").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName:open ? "chevron.down" : "chevron.right")
+                        .font(.caption.bold()).foregroundStyle(.secondary).frame(width:8)
+                }.contentShape(Rectangle())
+            }.frame(height:32)
+        }.buttonStyle(.plain).help(batch.heading)
+            .accessibilityLabel(batch.heading).accessibilityValue(open ? "已展开" : "已收起")
     }
 
     @ViewBuilder private func disclosure(_ batch:InboxBatch,items:[Item],whole:Bool) -> some View {
@@ -569,7 +617,7 @@ struct Detail: View {
             Divider()
             HStack(spacing:8) {
                 if !selectedComments.isEmpty {
-                    Text("已选 \(selectedComments.count) 条评论").foregroundStyle(.secondary)
+                    Text("已选 \(selectedComments.count) 条批注").foregroundStyle(.secondary)
                 }
                 Spacer()
                 if item.stage != .done {
@@ -591,7 +639,7 @@ struct Detail: View {
 
     private var comments:some View {
         VStack(alignment:.leading,spacing:8) {
-            Text("评论").font(.headline)
+            Text("批注").font(.headline)
             ForEach(item.comments ?? []) { comment in
                 VStack(alignment:.leading,spacing:8) {
                     HStack {
@@ -607,10 +655,10 @@ struct Detail: View {
                 }.padding(.vertical,8)
             }
             HStack(alignment:.bottom,spacing:8) {
-                Editor(text:$draft,height:64,label:"评论内容")
+                Editor(text:$draft,height:64,label:"批注内容")
                     .onChange(of:draft) { _,text in desk.hasCommentDraft = !text.isEmpty }
                     .onDisappear { desk.hasCommentDraft = false }
-                Button("添加评论") {
+                Button("添加批注") {
                     let comment = Comment(text:draft.clean)
                     if desk.edit(item.id,{ $0.comments = ($0.comments ?? []) + [comment] }) {
                         draft = ""

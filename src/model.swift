@@ -241,7 +241,7 @@ struct Notebook: Codable {
         lines.append("当前任务\n" + item.text)
         let comments = (item.comments ?? []).filter { selected.contains($0.id) }
         if !comments.isEmpty {
-            lines.append("评论\n" + comments.map(\.text).joined(separator:"\n\n"))
+            lines.append("批注\n" + comments.map(\.text).joined(separator:"\n\n"))
         }
         return lines.filter { !$0.clean.isEmpty }.joined(separator:"\n\n")
     }
