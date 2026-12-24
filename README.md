@@ -2,9 +2,11 @@
 
 EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先用一句话记下任务、点子或想法。等有时间再打开收件箱，决定哪些要自己做，哪些交给 Codex，哪些先放着。
 
-**当前版本 [0.2.8](VERSION)** · [下载 Mac 安装包](https://github.com/SteveJooooobs/EDWIN/releases/latest) · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
+**当前版本 [0.2.9](VERSION)** · [下载 Mac 安装包](https://github.com/SteveJooooobs/EDWIN/releases/latest) · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
 
-下载适合本机处理器的 DMG，打开后把 EDWIN 拖入「应用程序」。从 0.2.7 起，在「设置 → 检查更新」点击「检查更新」，发现新版后可直接「安装并重启」。手动覆盖安装前先退出 EDWIN。当前试用版面向 Apple 芯片的 Mac，要求 macOS 14 或更高版本，采用本地临时签名，未经 Apple 公证。
+下载适合本机处理器的 DMG，打开后把 EDWIN 拖入「应用程序」。在「设置 → 检查更新」点击「检查更新」，发现新版后点「安装并重启」。页面显示下载百分比和大小，校验通过后会自动关闭设置并重启。手动覆盖安装前先退出 EDWIN。当前试用版面向 Apple 芯片的 Mac，要求 macOS 14 或更高版本，采用本地临时签名，未经 Apple 公证。
+
+“启动时自动检查更新”默认关闭。开启后，每次启动只检查一次 GitHub 正式版。有新版本时，收件箱左下角的设置旁会显示提醒，点开后可查看更新内容并决定是否安装。
 
 ## 从记下来到做完
 
@@ -62,7 +64,7 @@ EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先�
 ## 本机数据与构建
 
 - 使用 Apple 命令行开发工具和系统 SQLite。运行 `bash deploy/build.sh` 构建本机应用，优先使用本机可用的 macOS 26.5 SDK。程序按本机处理器架构生成。
-- `bash tests/run.sh` 验证相关逻辑，`bash deploy/build.sh --interface` 验证原生窗口，`bash deploy/build.sh --shortcuts` 验证快捷键设置。真实收发会消耗 Codex 额度，与日常检查分开运行。
+- `bash tests/run.sh` 验证相关逻辑，`bash deploy/build.sh --interface` 验证原生窗口，`bash deploy/build.sh --shortcuts` 验证快捷键设置，`bash tests/restart.sh` 用独立测试应用验证自动重启。真实收发会消耗 Codex 额度，与日常检查分开运行。
 - 数据保存在 `~/Library/Application Support/PersonalWorkbench/inbox.sqlite`。重启后恢复待整理任务，分发中断需人工核实。各工具使用自己的登录或模型凭据。
 - 构建产物为 `dist/EDWIN.app`，安装位置为 `/Applications/EDWIN.app`。触发角由系统管理。
 - 若在线整理失败，请检查 Codex 登录状态及网络。反馈问题时给出时间、操作和脱敏后的错误提示。

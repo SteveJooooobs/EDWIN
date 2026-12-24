@@ -34,6 +34,7 @@ final class Desk: ObservableObject {
     }
 
     func start() {
+        updater.checkAtLaunch()
         connections.scan()
         refresh()
         for item in book.items.reversed() where item.stage == .sorting { organize(item) }

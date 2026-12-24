@@ -3,6 +3,9 @@ import Foundation
 @main
 struct UpdateCheck {
     static func main() async throws {
+        precondition(DownloadProgress(received:30,total:120).fraction == 0.25)
+        precondition(DownloadProgress(received:40,total:0).fraction == nil)
+        precondition(DownloadProgress(received:120,total:120).label.hasPrefix("100%"))
         let release = Release(tag_name:"v0.2.10",assets:[],body:nil)
         let upgrade = try release.version(after:"0.2.9")
         let current = try release.version(after:"0.2.10")
@@ -27,7 +30,15 @@ struct UpdateCheck {
         print("通过 版本比较、缺包、拒绝无签名包、替换失败和回退")
         if CommandLine.arguments.contains("--published") {
             let latest = try await Release.latest()
-            let app = try await latest.stage(after:"0.2.6",in:folder)
+            let (events,sink) = AsyncStream.makeStream(of:DownloadProgress.self)
+            let app = try await latest.stage(after:"0.2.6",in:folder) { sink.yield($0) }
+            sink.finish()
+            var progress:[Double] = []
+            for await event in events {
+                if let fraction = event.fraction { progress.append(fraction) }
+            }
+            precondition(progress.first == 0 && progress.last == 1 && progress == progress.sorted())
+            print("下载进度",progress.map { Int($0*100) })
             let version = try String(contentsOfFile:"VERSION",encoding:.utf8).clean
             precondition(latest.tag_name == "v" + version && fm.fileExists(atPath:app.path))
             print("通过 GitHub 下载与安装前验证",version)

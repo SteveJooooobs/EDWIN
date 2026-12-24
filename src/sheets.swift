@@ -109,14 +109,21 @@ private struct ProjectSearch: View {
 
 struct SettingsView: View {
     @ObservedObject var desk: Desk
-    @State private var tab = "角色"
+    @ObservedObject private var updater:AppUpdate
+    @State private var tab:String
     @Environment(\.dismiss) private var dismiss
+
+    init(desk:Desk) {
+        self.desk = desk
+        updater = desk.updater
+        _tab = State(initialValue:desk.updater.available != nil ? "检查更新" : "角色")
+    }
 
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Picker("设置",selection:$tab) {
                 ForEach(["角色","提示词","快捷键","连接智能体","检查更新"],id:\.self) { Text($0).tag($0) }
-            }.labelsHidden().pickerStyle(.segmented)
+            }.labelsHidden().pickerStyle(.segmented).disabled(updater.installing)
             switch tab {
             case "连接智能体":
                 ConnectionSettings(connections:desk.connections)
@@ -136,10 +143,10 @@ struct SettingsView: View {
                 Spacer(minLength:0)
                 HStack {
                     Spacer()
-                    Button("完成") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.borderedProminent)
+                    Button("完成") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.borderedProminent).disabled(updater.installing)
                 }
             }
-        }.padding(24).frame(width:608,height:472)
+        }.padding(24).frame(width:608,height:472).interactiveDismissDisabled(updater.installing)
     }
 }
 

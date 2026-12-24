@@ -123,9 +123,7 @@ struct Inbox: View {
                 .font(.system(size:10)).tracking(0.4).foregroundStyle(.secondary)
                 .frame(maxWidth:.infinity).frame(height:32)
                 .overlay(alignment:.leading) {
-                    Button { settings = true } label: {
-                        Label("设置",systemImage:"gearshape")
-                    }.buttonStyle(.plain).foregroundStyle(.secondary).padding(.leading,24)
+                    SettingsButton(update:desk.updater) { settings = true }.padding(.leading,24)
                 }.padding(.bottom,8)
         }
         .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)) { _ in now = Date() }
@@ -202,6 +200,20 @@ struct Inbox: View {
         }
     }
 
+}
+
+private struct SettingsButton:View {
+    @ObservedObject var update:AppUpdate
+    let open:() -> Void
+
+    var body:some View {
+        Button(action:open) {
+            HStack(spacing:8) {
+                Label("设置",systemImage:"gearshape").foregroundStyle(.secondary)
+                if update.available != nil { Text("有新版本").foregroundStyle(Color.accentColor) }
+            }
+        }.buttonStyle(.plain)
+    }
 }
 
 private struct InboxColumn: View {

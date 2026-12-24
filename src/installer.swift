@@ -7,18 +7,47 @@ struct InstallError:LocalizedError {
     var errorDescription:String? { message }
 }
 
+struct DownloadProgress:Sendable {
+    let received:Int64
+    let total:Int64
+    var fraction:Double? { total > 0 ? min(1,Double(received)/Double(total)) : nil }
+    var label:String {
+        let bytes = ByteCountFormatter.string(fromByteCount:received,countStyle:.file)
+        guard let fraction else { return "已下载 " + bytes }
+        let size = ByteCountFormatter.string(fromByteCount:total,countStyle:.file)
+        return "\(Int(fraction*100))% · \(bytes) / \(size)"
+    }
+}
+
 struct Package {
     let url:URL
     let digest:String
+    var size:Int64 = 0
 
-    static func fetch(_ url:URL, to file:URL) async throws {
+    typealias ProgressHandler = @Sendable (DownloadProgress) -> Void
+
+    static func fetch(_ url:URL, to file:URL, size:Int64 = 0, progress:ProgressHandler? = nil) async throws {
         var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:45)
         request.setValue("EDWIN",forHTTPHeaderField:"User-Agent")
-        let (download,response) = try await URLSession.shared.download(for:request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200, response.url?.scheme == "https" else {
-            throw InstallError("下载失败，请稍后重试。")
+        var observation:NSKeyValueObservation?
+        defer { observation?.invalidate() }
+        try await withCheckedThrowingContinuation { (continuation:CheckedContinuation<Void,Error>) in
+            let task = URLSession.shared.downloadTask(with:request) { download,response,error in
+                if let error { continuation.resume(throwing:error); return }
+                guard let download,let http = response as? HTTPURLResponse,http.statusCode == 200,http.url?.scheme == "https" else {
+                    continuation.resume(throwing:InstallError("下载失败，请稍后重试。"))
+                    return
+                }
+                continuation.resume(with:Result { try FileManager.default.moveItem(at:download,to:file) })
+            }
+            if let progress {
+                observation = task.observe(\.countOfBytesReceived) { task,_ in
+                    let total = task.countOfBytesExpectedToReceive
+                    progress(DownloadProgress(received:task.countOfBytesReceived,total:total > 0 ? total : size))
+                }
+            }
+            task.resume()
         }
-        try FileManager.default.moveItem(at:download,to:file)
     }
 
     static func metadata(_ url:String) async throws -> Data {
@@ -28,9 +57,9 @@ struct Package {
         return try Data(contentsOf:file)
     }
 
-    func download(in folder:URL) async throws -> URL {
+    func download(in folder:URL,progress:ProgressHandler? = nil) async throws -> URL {
         let file = folder.appendingPathComponent(url.lastPathComponent)
-        try await Self.fetch(url,to:file)
+        try await Self.fetch(url,to:file,size:size,progress:progress)
         let data = try Data(contentsOf:file,options:.mappedIfSafe)
         let actual = digest.hasPrefix("sha512-") ? "sha512-" + Data(SHA512.hash(data:data)).base64EncodedString()
             : "sha256:" + SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()
@@ -44,6 +73,7 @@ struct Release:Decodable {
         let name:String
         let browser_download_url:URL
         let digest:String?
+        let size:Int64?
     }
     let tag_name:String
     let assets:[Asset]
@@ -67,7 +97,7 @@ struct Release:Decodable {
               asset.browser_download_url.lastPathComponent == name, digest.hasPrefix("sha256:") else {
             throw InstallError("未找到适合这台 Mac 的可校验安装包。")
         }
-        return Package(url:asset.browser_download_url,digest:digest)
+        return Package(url:asset.browser_download_url,digest:digest,size:asset.size ?? 0)
     }
 
     func version(after current:String) throws -> String? {
@@ -89,9 +119,11 @@ struct Release:Decodable {
         }
     }
 
-    func stage(after current:String, in folder:URL) async throws -> URL {
+    func stage(after current:String, in folder:URL,progress:Package.ProgressHandler? = nil) async throws -> URL {
         guard let version = try version(after:current) else { throw InstallError("当前已是最新版本。") }
-        let dmg = try await package("EDWIN-\(version)-macOS-\(Self.arch).dmg").download(in:folder)
+        let package = try package("EDWIN-\(version)-macOS-\(Self.arch).dmg")
+        progress?(DownloadProgress(received:0,total:package.size))
+        let dmg = try await package.download(in:folder,progress:progress)
         return try unpack(dmg,in:folder,version:version)
     }
 
