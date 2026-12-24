@@ -115,6 +115,48 @@ struct InterfaceCheck {
         }
         RunLoop.main.run(until:Date().addingTimeInterval(0.2))
         try snapshot("board")
+        func verifyCaret(_ expected:Int,_ operation:String,_ field:NSTextView) {
+            RunLoop.main.run(until:Date().addingTimeInterval(0.15))
+            guard windows.inbox.firstResponder === field,field.selectedRange() == NSRange(location:expected,length:0) else {
+                print("光标检查失败",operation,"预期",expected,"实际",field.selectedRange(),"总长",field.string.utf16.count)
+                exit(1)
+            }
+        }
+        let thought = store.book.items.first { $0.category == .thought }!
+        store.selection = thought.id
+        RunLoop.main.run(until:Date().addingTimeInterval(0.25))
+        guard let body = textEditors(windows.inbox.contentView!).first(where:{ $0.string == thought.text }) else {
+            print("找不到想法正文"); exit(1)
+        }
+        windows.inbox.makeFirstResponder(body)
+        body.setSelectedRange(NSRange(location:2,length:0))
+        let cursor = NSRange(location:NSNotFound,length:0)
+        body.insertText("明",replacementRange:cursor)
+        verifyCaret(3,"正文中间插入",body)
+        body.insertText("天",replacementRange:cursor)
+        verifyCaret(4,"连续输入",body)
+        body.deleteBackward(nil)
+        verifyCaret(3,"退格",body)
+        body.setSelectedRange(NSRange(location:2,length:1))
+        body.insertText("今天",replacementRange:cursor)
+        verifyCaret(4,"替换选区",body)
+        body.setMarkedText("de",selectedRange:NSRange(location:2,length:0),replacementRange:cursor)
+        RunLoop.main.run(until:Date().addingTimeInterval(0.12))
+        guard body.hasMarkedText() else { print("组词被打断");exit(1) }
+        body.insertText("的",replacementRange:body.markedRange())
+        verifyCaret(5,"中文确认",body)
+        body.insertText("🌱",replacementRange:cursor)
+        verifyCaret(7,"表情符号",body)
+        body.setSelectedRange(NSRange(location:5,length:0))
+        body.deleteForward(nil)
+        verifyCaret(5,"向前删除",body)
+        let edited = try storage.load().items.first { $0.id == thought.id }
+        guard edited?.text == "核对今天的发货单",edited?.original == thought.original else {
+            print("正文保存或原话检查失败");exit(1)
+        }
+        store.selection = nil
+        RunLoop.main.run(until:Date().addingTimeInterval(0.25))
+        print("通过 想法正文中间连续输入、双向删除、选区替换、中文组词、表情和落盘")
         func mouse(_ type:NSEvent.EventType,_ x:CGFloat,_ y:CGFloat = 208) {
             let point = CGPoint(x:x,y:windows.inbox.contentView!.bounds.height-y)
             let event = NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],

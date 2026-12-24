@@ -483,7 +483,10 @@ struct Detail: View {
     @State private var draft = ""
 
     private func field<T>(_ key: WritableKeyPath<Item,T>) -> Binding<T> {
-        Binding(get:{ item[keyPath:key] },set:{ value in desk.edit(item.id) { $0[keyPath:key] = value } })
+        Binding(get:{
+            let current = desk.book.items.first { $0.id == item.id } ?? item
+            return current[keyPath:key]
+        },set:{ value in desk.edit(item.id) { $0[keyPath:key] = value } })
     }
 
     var sessions: [Session] { desk.catalog.options(item) }

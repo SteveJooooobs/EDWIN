@@ -2,7 +2,7 @@
 
 EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先用一句话记下任务、点子或想法。等有时间再打开收件箱，决定哪些要自己做，哪些交给 Codex，哪些先放着。
 
-**当前版本 [0.2.9](VERSION)** · [下载 Mac 安装包](https://github.com/SteveJooooobs/EDWIN/releases/latest) · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
+**当前版本 [0.2.10](VERSION)** · [下载 Mac 安装包](https://github.com/SteveJooooobs/EDWIN/releases/latest) · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
 
 下载适合本机处理器的 DMG，打开后把 EDWIN 拖入「应用程序」。在「设置 → 检查更新」点击「检查更新」，发现新版后点「安装并重启」。页面显示下载百分比和大小，校验通过后会自动关闭设置并重启。手动覆盖安装前先退出 EDWIN。当前试用版面向 Apple 芯片的 Mac，要求 macOS 14 或更高版本，采用本地临时签名，未经 Apple 公证。
 
