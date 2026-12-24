@@ -85,7 +85,15 @@ struct Item: Codable, Identifiable {
     let original: String
     var date = Date()
     var text: String
-    var stage = Stage.sorting
+    var stage = Stage.sorting {
+        didSet {
+            guard stage != oldValue else { return }
+            completedAt = stage == .done ? Date() : nil
+            completionUnseen = stage == .done ? true : nil
+        }
+    }
+    var completedAt:Date?
+    var completionUnseen:Bool?
     var path = ""
     var role = Role.developer
     var target = Destination.codex
@@ -176,6 +184,12 @@ struct Notebook: Codable {
         item.captureID = item.id
         items.insert(item, at:0)
         return item.id
+    }
+
+    mutating func markSeen(_ ids:Set<UUID>) {
+        for index in items.indices where ids.contains(items[index].id) {
+            items[index].completionUnseen = nil
+        }
     }
 
     mutating func moveBatch(_ captureID:UUID,to kind:Kind) {

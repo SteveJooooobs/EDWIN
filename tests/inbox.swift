@@ -52,6 +52,38 @@ struct InboxCheck {
         precondition(outstanding.count(.all) == 0 && outstanding.count(.review) == 0)
         precondition(list(.today,.pending,"遗留").items.count == 1 && list(.today,.all,"遗留").items.isEmpty)
         print("通过 跨日期待推进、各标签独立计数与搜索")
+        var completionBook = book
+        completionBook.items[0].stage = .done
+        completionBook.items[2].stage = .done
+        func completionList(_ filter:SectionFilter = .all,query:String = "") -> InboxList {
+            InboxList(items:completionBook.items,range:.week,filter:filter,query:query,now:now,calendar:calendar)
+        }
+        let mixed = ColumnSections(days:completionList().days(for:.task),foldDone:true)
+        precondition(mixed.finished.map(\.id) == [other])
+        precondition(mixed.days.map(\.id) == [today,day(-1),day(-6)])
+        precondition(mixed.days[0].batches[0].remaining.map(\.stage) == [.review])
+        precondition(mixed.days[0].batches[0].completed.map(\.text) == ["查订单"])
+        completionBook.items[1].stage = .done
+        let grouped = ColumnSections(days:completionList().days(for:.task),foldDone:true)
+        precondition(grouped.days.map(\.id) == [day(-1),day(-6)] && grouped.finished.count == 2)
+        precondition(grouped.finished.last?.tasks.count == 2)
+        let finished = completionList(.done)
+        precondition(finished.items.count == 4 && completionList().count(.done) == 4)
+        precondition(ColumnSections(days:finished.days,foldDone:false).finished.isEmpty)
+        precondition(finished.unseen.count == 3,"历史完成项不触发庆祝")
+        let selected = completionList(.done,query:"查订单").unseen
+        precondition(selected.count == 1)
+        completionBook.markSeen(selected)
+        precondition(completionList(.done).unseen.count == 2)
+        completionBook = try JSONDecoder().decode(Notebook.self,from:JSONEncoder().encode(completionBook))
+        precondition(completionList(.done).unseen.count == 2)
+        completionBook.markSeen(completionList(.done).unseen)
+        precondition(completionList(.done).unseen.isEmpty)
+        completionBook.items[1].stage = .inbox
+        precondition(completionList(.done).items.count == 3 && completionList(.done).unseen.isEmpty)
+        completionBook.items[1].stage = .done
+        precondition(completionList(.done).unseen == [completionBook.items[1].id])
+        print("通过 整组沉底、部分折叠、跨日期完成页、搜索、重启和再次完成")
         book.items[1].kind = .idea
         book.items[2].kind = .thought
         book.items[book.items.count-1].kind = .idea

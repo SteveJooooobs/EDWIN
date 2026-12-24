@@ -2,12 +2,13 @@ import Foundation
 import CoreGraphics
 
 enum SectionFilter: String, CaseIterable {
-    case all = "全部", pending = "待推进", review = "待验收"
+    case all = "全部", pending = "待推进", review = "待验收", done = "已完成"
     func matches(_ stage:Stage) -> Bool {
         switch self {
         case .all: return true
         case .pending: return stage == .inbox || stage == .sorting
         case .review: return stage == .review
+        case .done: return stage == .done
         }
     }
 }
@@ -47,6 +48,8 @@ struct InboxBatch: Identifiable {
     let date: Date
     var tasks: [Item]
     var isGroup = false
+    var remaining:[Item] { tasks.filter { $0.stage != .done } }
+    var completed:[Item] { tasks.filter { $0.stage == .done } }
     var showsHeader:Bool { tasks.count > 1 || (isGroup && tasks.first?.heading != heading) }
     var heading:String {
         guard let first = tasks.first else { return "" }
@@ -62,6 +65,25 @@ struct InboxDay: Identifiable {
     var count:Int { batches.reduce(0) { $0 + $1.tasks.count } }
 }
 
+struct ColumnSections {
+    let days:[InboxDay]
+    var finished:[InboxBatch] = []
+
+    init(days:[InboxDay],foldDone:Bool) {
+        guard foldDone else { self.days = days; return }
+        var active:[InboxDay] = []
+        for day in days {
+            var batches:[InboxBatch] = []
+            for batch in day.batches {
+                if batch.remaining.isEmpty { finished.append(batch) }
+                else { batches.append(batch) }
+            }
+            if !batches.isEmpty { active.append(InboxDay(id:day.id,batches:batches)) }
+        }
+        self.days = active
+    }
+}
+
 struct InboxList {
     let items: [Item]
     private let calendar: Calendar
@@ -69,6 +91,9 @@ struct InboxList {
     private let groups:Set<UUID>
     private let matches: [Item]
     private let pending: [Item]
+    private let done:[Item]
+    private let byCompletion:Bool
+    var unseen:Set<UUID> { Set(done.filter { $0.completionUnseen == true }.map(\.id)) }
 
     init(items:[Item], range:InboxRange, filter:SectionFilter, query:String, now:Date, calendar:Calendar = .current) {
         self.calendar = calendar
@@ -81,8 +106,14 @@ struct InboxList {
         }
         matches = searched.filter { interval?.contains($0.date) ?? true }
         pending = searched.filter { SectionFilter.pending.matches($0.stage) }
-        let visible = filter == .pending ? pending : matches.filter { filter.matches($0.stage) }
-        self.items = visible.sorted { $0.date > $1.date }
+        done = searched.filter { $0.stage == .done }
+        byCompletion = filter == .done
+        if filter == .done {
+            self.items = done.sorted { ($0.completedAt ?? $0.date) > ($1.completedAt ?? $1.date) }
+        } else {
+            let visible = filter == .pending ? pending : matches.filter { filter.matches($0.stage) }
+            self.items = visible.sorted { $0.date > $1.date }
+        }
     }
 
     func days(for kind:Kind) -> [InboxDay] {
@@ -98,7 +129,7 @@ struct InboxList {
                 batches[index].tasks.append(item)
             } else {
                 indices[id] = batches.count
-                batches.append(InboxBatch(id:id,original:item.original,date:item.date,tasks:[item],isGroup:groups.contains(id)))
+                batches.append(InboxBatch(id:id,original:item.original,date:byCompletion ? item.completedAt ?? item.date : item.date,tasks:[item],isGroup:groups.contains(id)))
             }
         }
         let groups = Dictionary(grouping:batches) { calendar.startOfDay(for:$0.date) }
@@ -106,7 +137,8 @@ struct InboxList {
     }
 
     func count(_ filter:SectionFilter) -> Int {
-        filter == .pending ? pending.count : matches.lazy.filter { filter.matches($0.stage) }.count
+        if filter == .done { return done.count }
+        return filter == .pending ? pending.count : matches.lazy.filter { filter.matches($0.stage) }.count
     }
 }
 

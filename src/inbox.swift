@@ -11,6 +11,9 @@ struct Inbox: View {
     @State private var settings = false
     @State private var calendarOpen = false
     @State private var picked = Date()
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var burst:StarBurst?
+    @State private var starOrigin = CGPoint.zero
 
     var body: some View {
         let list = InboxList(items:desk.book.items,range:range,filter:filter,query:query,now:now)
@@ -49,8 +52,19 @@ struct Inbox: View {
                                 Text("\(option.rawValue) \(list.count(option))").tag(option)
                             }
                         }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                        .onGeometryChange(for:CGRect.self) { $0.frame(in:.named("inboxPage")) } action: { frame in
+                            starOrigin = CGPoint(x:frame.maxX-frame.width/8,y:frame.midY)
+                        }
+                        .keyframeAnimator(initialValue:CGFloat.zero,trigger:burst?.id) { view,x in
+                            view.offset(x:x)
+                        } keyframes: { _ in
+                            LinearKeyframe(burst == nil ? 0 : -2,duration:0.04)
+                            LinearKeyframe(burst == nil ? 0 : 2,duration:0.05)
+                            LinearKeyframe(burst == nil ? 0 : -1,duration:0.04)
+                            LinearKeyframe(0,duration:0.05)
+                        }
                         Spacer()
-                        if filter == .pending {
+                        if filter == .pending || filter == .done {
                             Label("全部日期",systemImage:"calendar").foregroundStyle(.secondary)
                         } else {
                             dateControls.fixedSize()
@@ -83,6 +97,26 @@ struct Inbox: View {
                 }.padding(.horizontal,24).padding(.vertical,16)
             }
         }
+        .coordinateSpace(name:"inboxPage")
+        .overlay {
+            if let burst {
+                CompletionStars(burst:burst)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                    .task(id:burst.id) {
+                        try? await Task.sleep(for:.seconds(StarBurst.duration))
+                        if self.burst?.id == burst.id { self.burst = nil }
+                    }
+            }
+        }
+        .onChange(of:filter) {
+            burst = nil
+            guard filter == .done else { return }
+            let ids = list.unseen
+            guard !ids.isEmpty,desk.update({ $0.markSeen(ids) }),!reduced else { return }
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment,performanceTime:.now)
+            burst = StarBurst(origin:starOrigin)
+        }
+        .onChange(of:desk.selection) { burst = nil }
         .environmentObject(motion)
         .safeAreaInset(edge:.bottom,spacing:0) {
             Text("everything in order,everything in motion。")
@@ -113,7 +147,7 @@ struct Inbox: View {
             // 手动改变状态后，详情留在当前事项，返回三栏时仍按原条件筛选。
             days = InboxList(items:[selected]+list.items,range:.all,filter:.all,query:"",now:now).days(for:kind)
         }
-        return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty)
+        return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty,byCompletion:filter == .done)
             .id(kind)
     }
 
@@ -137,6 +171,7 @@ struct Inbox: View {
         switch filter {
         case .pending: return "没有待推进任务"
         case .review: return "这段时间没有待验收任务"
+        case .done: return "暂无已完成任务"
         case .all: return "这段时间没有记录"
         }
     }
@@ -175,6 +210,9 @@ private struct InboxColumn: View {
     let days:[InboxDay]
     let now:Date
     let showAll:Bool
+    let byCompletion:Bool
+    private var foldDone:Bool { kind == .task && !showAll }
+    @State private var expanded:Set<UUID> = []
     @EnvironmentObject private var motion:BoardMotion
     @State private var foldedDays: Set<Date> = []
     @State private var renaming:UUID?
@@ -190,6 +228,7 @@ private struct InboxColumn: View {
     }
 
     var body:some View {
+        let sections = ColumnSections(days:days,foldDone:foldDone)
         VStack(alignment:.leading,spacing:16) {
             HStack(spacing:8) {
                 Image(systemName:symbol).foregroundStyle(Color.accentColor).frame(width:16)
@@ -205,13 +244,22 @@ private struct InboxColumn: View {
                 ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(alignment:.leading,spacing:16) {
-                            ForEach(days) { day in
+                            ForEach(sections.days) { day in
                                 VStack(alignment:.leading,spacing:8) {
                                     dayHeader(day)
                                     if !foldedDays.contains(day.id) {
                                         ForEach(day.batches) { batch in
                                             batchView(batch).id(batch.id)
                                         }
+                                    }
+                                }
+                            }
+                            if !sections.finished.isEmpty {
+                                VStack(alignment:.leading,spacing:8) {
+                                    Divider()
+                                    Text("已完成").font(.headline).foregroundStyle(.secondary).frame(height:24)
+                                    ForEach(sections.finished) { batch in
+                                        batchView(batch).id(batch.id)
                                     }
                                 }
                             }
@@ -227,7 +275,8 @@ private struct InboxColumn: View {
             }
         }
         .onChange(of:days.map(\.id)) { foldedDays.removeAll() }
-        .onChange(of:showAll) { foldedDays.removeAll() }
+        .onChange(of:showAll) { foldedDays.removeAll(); expanded.removeAll() }
+        .onChange(of:sections.finished.map(\.id)) { expanded.removeAll() }
     }
 
     private func dayHeader(_ day:InboxDay) -> some View {
@@ -251,17 +300,22 @@ private struct InboxColumn: View {
     }
 
     private func batchView(_ batch:InboxBatch) -> some View {
+        let completed = foldDone ? batch.completed : []
+        let remaining = foldDone ? batch.remaining : batch.tasks
         let block = VStack(alignment:.leading,spacing:8) {
-            if batch.showsHeader {
+            if remaining.isEmpty {
+                disclosure(batch,items:completed,whole:true)
+            } else if batch.showsHeader {
                 HStack(spacing:8) {
                     Text(batch.heading).font(.headline).lineLimit(1).help(batch.heading)
                     Spacer(minLength:0)
                     Text("\(batch.tasks.count) 项").font(.caption).foregroundStyle(.secondary)
                 }.frame(height:24).padding(.leading,16)
                 VStack(spacing:8) {
-                    ForEach(batch.tasks) { item in card(item,heading:item.heading) }
+                    ForEach(remaining) { item in card(item,heading:item.heading) }
+                    if !completed.isEmpty { disclosure(batch,items:completed,whole:false) }
                 }.padding(.leading,8).overlay(alignment:.leading) { Color(nsColor:.separatorColor).frame(width:1) }
-            } else if let item = batch.tasks.first {
+            } else if let item = remaining.first {
                 card(item,heading:batch.heading)
             }
         }
@@ -271,6 +325,25 @@ private struct InboxColumn: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(batch.original,forType:.string)
             }
+        }
+    }
+
+    @ViewBuilder private func disclosure(_ batch:InboxBatch,items:[Item],whole:Bool) -> some View {
+        let open = expanded.contains(batch.id)
+        Button {
+            if open { expanded.remove(batch.id) } else { expanded.insert(batch.id) }
+        } label: {
+            HStack(spacing:8) {
+                Image(systemName:"checkmark.circle").frame(width:16)
+                Text(whole ? batch.heading : "已完成 \(items.count) 项").lineLimit(1)
+                Spacer(minLength:0)
+                if whole && items.count > 1 { Text("\(items.count) 项").font(.caption) }
+                Image(systemName:open ? "chevron.down" : "chevron.right").font(.caption.bold()).frame(width:8)
+            }.font(.callout).foregroundStyle(.secondary)
+                .padding(.horizontal,8).frame(height:32).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityValue(open ? "已展开" : "已收起")
+        if open {
+            ForEach(items) { item in card(item,heading:batch.isGroup ? item.heading : batch.heading) }
         }
     }
 
@@ -335,7 +408,7 @@ private struct InboxColumn: View {
             }
             Spacer(minLength:0)
             HStack(spacing:8) {
-                Text(item.date,format:.dateTime.hour().minute())
+                Text(byCompletion ? item.completedAt ?? item.date : item.date,format:.dateTime.hour().minute())
                 if !item.path.isEmpty { Text(item.path.basename).lineLimit(1) }
                 Spacer(minLength:0)
                 if item.dispatching { ProgressView().controlSize(.mini) }

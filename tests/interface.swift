@@ -220,6 +220,48 @@ struct InterfaceCheck {
             precondition(windows.inbox.attachedSheet == nil && store.book.items.first(where:{ $0.id == id })?.history.count == 1,"取消不发送")
         }
         print("通过 手选评论、取消不发送、重新预览不保留选择")
+        store.selection = nil
+        let sibling = store.book.items.first { $0.captureID == id && $0.id != id }!.id
+        store.edit(sibling) { $0.stage = .done }
+        RunLoop.main.run(until:Date().addingTimeInterval(0.25))
+        try snapshot("partial-done")
+        click(120,444)
+        try snapshot("partial-open")
+        store.edit(id) { $0.stage = .done }
+        RunLoop.main.run(until:Date().addingTimeInterval(0.25))
+        try snapshot("group-done")
+        click(120,498)
+        click(120,566)
+        precondition(store.selection == id,"底部折叠组展开后可进入已完成子任务")
+        store.selection = nil
+        RunLoop.main.run(until:Date().addingTimeInterval(0.2))
+        click(280,68)
+        let seen = try storage.load()
+        precondition(seen.items.allSatisfy { $0.completionUnseen != true },"已完成页记住本次浏览")
+        RunLoop.main.run(until:Date().addingTimeInterval(0.23))
+        try snapshot("gold-stars")
+        RunLoop.main.run(until:Date().addingTimeInterval(1.5))
+        try snapshot("done")
+        click(56,68)
+        click(280,68)
+        try snapshot("done-again")
+        let savedAgain = try storage.load()
+        precondition(savedAgain.items.filter { $0.stage == .done }.count == 3)
+        for height:CGFloat in [544,664,1200,2160] {
+            let size = CGSize(width:1056,height:height)
+            let burst = StarBurst(origin:CGPoint(x:288,y:68))
+            precondition(burst.stars.count == 15 && StarBurst.duration < 2)
+            for star in burst.stars {
+                let flight = star.flight(from:burst.origin,in:size)
+                precondition(flight.hit > 0 && flight.hit < flight.end && flight.end+star.delay < StarBurst.duration)
+                precondition(abs(flight.g / (size.height/4) - 19.62) < 0.001)
+                precondition(flight.position(max(0,-flight.vy/flight.g)).y >= star.radius-0.001)
+                precondition(abs(flight.position(flight.hit).y-flight.floor) < 0.001)
+                precondition(flight.position(flight.hit-0.01).y < flight.floor)
+                precondition(flight.position(flight.hit+0.01).y < flight.floor)
+            }
+        }
+        print("通过 完成标签、浏览记录、15 颗金星双倍重力与一次反弹")
         let roles = NSHostingController(rootView:SettingsView(desk:store).background(Color(nsColor:.windowBackgroundColor)))
         let roleWindow = NSWindow(contentViewController:roles)
         roleWindow.makeKeyAndOrderFront(nil)
