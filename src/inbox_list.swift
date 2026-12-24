@@ -47,13 +47,13 @@ struct InboxBatch: Identifiable {
     let original: String
     let date: Date
     var tasks: [Item]
-    var isGroup = false
+    var isGroup:Bool { tasks.count > 1 || tasks.first?.isSubtask == true }
     var remaining:[Item] { tasks.filter { $0.stage != .done } }
     var completed:[Item] { tasks.filter { $0.stage == .done } }
     var showsHeader:Bool { tasks.count > 1 || (isGroup && tasks.first?.heading != heading) }
     var heading:String {
         guard let first = tasks.first else { return "" }
-        if !isGroup, let custom = first.customTitle { return custom }
+        if !isGroup { return first.cardHeading }
         if let title = first.captureTitle { return title }
         return tasks.count > 1 ? String(original.clean.prefix(14)) : first.heading
     }
@@ -88,7 +88,6 @@ struct InboxList {
     let items: [Item]
     private let calendar: Calendar
     var days:[InboxDay] { grouped(items) }
-    private let groups:Set<UUID>
     private let matches: [Item]
     private let pending: [Item]
     private let done:[Item]
@@ -98,10 +97,9 @@ struct InboxList {
     init(items:[Item], range:InboxRange, filter:SectionFilter, query:String, now:Date, calendar:Calendar = .current) {
         self.calendar = calendar
         let interval = range.interval(now:now,calendar:calendar)
-        let counts = Dictionary(grouping:items) { $0.captureID ?? $0.id }
-        groups = Set(counts.compactMap { $0.value.count > 1 ? $0.key : nil })
         let term = query.clean
         let searched = items.filter { item in
+            guard item.deletedAt == nil else { return false }
             return term.isEmpty || [item.captureTitle ?? "",item.heading,item.text,item.original,item.path.basename].contains { $0.localizedCaseInsensitiveContains(term) }
         }
         matches = searched.filter { interval?.contains($0.date) ?? true }
@@ -129,7 +127,7 @@ struct InboxList {
                 batches[index].tasks.append(item)
             } else {
                 indices[id] = batches.count
-                batches.append(InboxBatch(id:id,original:item.original,date:byCompletion ? item.completedAt ?? item.date : item.date,tasks:[item],isGroup:groups.contains(id)))
+                batches.append(InboxBatch(id:id,original:item.original,date:byCompletion ? item.completedAt ?? item.date : item.date,tasks:[item]))
             }
         }
         let groups = Dictionary(grouping:batches) { calendar.startOfDay(for:$0.date) }

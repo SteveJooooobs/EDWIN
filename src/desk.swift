@@ -22,6 +22,7 @@ final class Desk: ObservableObject {
     private let storage: Storage
     private let queue = DispatchQueue(label:"local.personal.organize",qos:.utility)
 
+    private var organizing = Set<UUID>()
     private let sorter: (String,[String]) -> Arrangement
 
     init(storage: Storage, sorter: @escaping (String,[String]) -> Arrangement = Bridge().sort) throws {
@@ -37,10 +38,10 @@ final class Desk: ObservableObject {
         updater.checkAtLaunch()
         connections.scan()
         refresh()
-        for item in book.items.reversed() where item.stage == .sorting { organize(item) }
+        for item in book.items.reversed() where item.deletedAt == nil && item.stage == .sorting { organize(item) }
         var seen = Set<UUID>()
         let missing = book.items.filter {
-            $0.captureTitle == nil && $0.stage != .sorting && seen.insert($0.captureID ?? $0.id).inserted
+            $0.deletedAt == nil && $0.captureTitle == nil && $0.stage != .sorting && seen.insert($0.captureID ?? $0.id).inserted
         }
         guard !missing.isEmpty else { return }
         queue.async {
@@ -49,7 +50,7 @@ final class Desk: ObservableObject {
             let titles = Dictionary(uniqueKeysWithValues:zip(missing.map { $0.captureID ?? $0.id },names))
             DispatchQueue.main.async {
                 self.update { book in
-                    for i in book.items.indices where book.items[i].captureTitle == nil {
+                    for i in book.items.indices where book.items[i].deletedAt == nil && book.items[i].captureTitle == nil {
                         let id = book.items[i].captureID ?? book.items[i].id
                         book.items[i].setCaptureTitle(titles[id])
                     }
@@ -95,11 +96,23 @@ final class Desk: ObservableObject {
         return true
     }
 
+    func moveToTrash(_ id:UUID) {
+        guard edit(id,{ $0.deletedAt = Date() }) else { return }
+        if selection == id { selection = nil }
+    }
+
+    func restore(_ id:UUID) {
+        guard edit(id,{ $0.deletedAt = nil }) else { return }
+        if let item = book.items.first(where:{ $0.id == id && $0.stage == .sorting }) { organize(item) }
+    }
+
     private func organize(_ item: Item) {
+        guard organizing.insert(item.id).inserted else { return }
         let names = Array(Set(book.projects.flatMap { [$0.key.basename,$0.value.alias] }.filter { !$0.isEmpty })).sorted()
         queue.async { [sorter] in
             let result = sorter(item.original,names)
             DispatchQueue.main.async {
+                self.organizing.remove(item.id)
                 self.update { $0.arrange(item.id,parts:result.items,captureTitle:result.captureTitle) }
                 log.info("整理完成 · \(result.items.count) 项")
             }
@@ -128,7 +141,7 @@ final class Desk: ObservableObject {
 
     func confirm(_ item: Item, body:String) {
         guard !body.clean.isEmpty, let live = book.items.first(where: { $0.id == item.id }),
-              !live.busy, live.target == item.target, live.path == item.path, live.thread == item.thread else { return }
+              live.deletedAt == nil, !live.busy, live.target == item.target, live.path == item.path, live.thread == item.thread else { return }
         if !item.thread.isEmpty && book.items.contains(where: { $0.dispatching && $0.target == item.target && $0.thread == item.thread }) {
             error = "此会话正在处理另一项任务，请等它返回。"
             return

@@ -92,6 +92,8 @@ struct Item: Codable, Identifiable {
             completionUnseen = stage == .done ? true : nil
         }
     }
+    var isSubtask:Bool?
+    var deletedAt:Date?
     var completedAt:Date?
     var completionUnseen:Bool?
     var path = ""
@@ -102,13 +104,16 @@ struct Item: Codable, Identifiable {
     var ui:Bool?
     var comments:[Comment]?
     var dispatching:Bool { history.last?.state.dispatching == true }
-    var busy:Bool { stage == .sorting || dispatching }
+    var busy:Bool { (stage == .sorting && deletedAt == nil) || dispatching }
     var offline = false
     var history: [Entry] = []
     var kind: Kind?
     var title:String?
     var captureTitle:String?
     var customTitle:String?
+    var cardHeading:String {
+        isSubtask == true ? heading : (customTitle ?? captureTitle ?? heading)
+    }
     var heading:String {
         if let customTitle { return customTitle }
         if let title, !title.clean.isEmpty { return title }
@@ -192,8 +197,16 @@ struct Notebook: Codable {
         }
     }
 
+    var trash:[Item] {
+        items.filter { $0.deletedAt != nil }.sorted { ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast) }
+    }
+
+    mutating func purge(_ ids:Set<UUID>) {
+        items.removeAll { $0.deletedAt != nil && ids.contains($0.id) }
+    }
+
     mutating func moveBatch(_ captureID:UUID,to kind:Kind) {
-        for i in items.indices where (items[i].captureID ?? items[i].id) == captureID {
+        for i in items.indices where items[i].deletedAt == nil && (items[i].captureID ?? items[i].id) == captureID {
             items[i].kind = kind
         }
     }
@@ -205,7 +218,7 @@ struct Notebook: Codable {
     }
 
     mutating func arrange(_ id: UUID, parts: [Part],captureTitle:String? = nil) {
-        guard let index = items.firstIndex(where: { $0.id == id && $0.stage == .sorting }) else { return }
+        guard let index = items.firstIndex(where: { $0.id == id && $0.deletedAt == nil && $0.stage == .sorting }) else { return }
         let original = items[index]
         let valid = parts.filter { !$0.text.clean.isEmpty }
         let segments = original.original.replacingOccurrences(
@@ -223,6 +236,7 @@ struct Notebook: Codable {
             item.text = part.text.clean
             if offset > 0 { item.customTitle = nil }
             if offset > 0 || original.title == nil { item.title = part.title?.clean }
+            item.isSubtask = tasks.count > 1
             item.setCaptureTitle(captureTitle)
             let intro = cues.count == tasks.count ? cues[offset] : nil
             item.kind = original.kind ?? intro ?? shared ?? part.kind ?? .task
@@ -247,7 +261,7 @@ struct Notebook: Codable {
     }
 
     mutating func begin(_ id: UUID, body: String) {
-        guard let i = items.firstIndex(where: { $0.id == id && !$0.busy }) else { return }
+        guard let i = items.firstIndex(where: { $0.id == id && $0.deletedAt == nil && !$0.busy }) else { return }
         let item = items[i]
         items[i].history.append(Entry(path:item.path, role:item.role, target:item.target, thread:item.thread, body:body, state:.sending))
     }
@@ -301,6 +315,12 @@ struct Notebook: Codable {
             let id = originals[key] ?? items[i].id
             originals[key] = id
             items[i].captureID = id
+        }
+
+        // 子任务一旦拆出，即使同组其余项被永久删除，也保留自己的标题。
+        let counts = Dictionary(grouping:items) { $0.captureID ?? $0.id }
+        for i in items.indices where items[i].isSubtask == nil {
+            items[i].isSubtask = (counts[items[i].captureID ?? items[i].id]?.count ?? 0) > 1
         }
 
         for item in items where item.dispatching {

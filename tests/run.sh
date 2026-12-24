@@ -1,8 +1,8 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
-if [[ "${EDWIN_TEST_SCOPE:-}" == groups ]]; then
-    exec bash deploy/build.sh --groups
+if [[ "${EDWIN_TEST_SCOPE:-}" == groups || "${EDWIN_TEST_SCOPE:-}" == trash ]]; then
+    exec bash deploy/build.sh "--$EDWIN_TEST_SCOPE"
 fi
 mkdir -p .build
 swiftc src/model.swift src/storage.swift src/bridge.swift src/agents.swift src/codex_session.swift tests/main.swift -o .build/check

@@ -10,6 +10,7 @@ struct Inbox: View {
     @State private var query = ""
     @State private var foldedGroups:Set<UUID> = []
     @State private var settings = false
+    @State private var trash = false
     @State private var calendarOpen = false
     @State private var picked = Date()
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -18,7 +19,7 @@ struct Inbox: View {
 
     var body: some View {
         let list = InboxList(items:desk.book.items,range:range,filter:filter,query:query,now:now)
-        let active = desk.book.items.first { $0.id == desk.selection }
+        let active = desk.book.items.first { $0.id == desk.selection && $0.deletedAt == nil }
         GeometryReader { size in
             if let active {
                 HStack(spacing:0) {
@@ -126,11 +127,17 @@ struct Inbox: View {
                 .font(.system(size:10)).tracking(0.4).foregroundStyle(.secondary)
                 .frame(maxWidth:.infinity).frame(height:32)
                 .overlay(alignment:.leading) {
-                    SettingsButton(update:desk.updater) { settings = true }.padding(.leading,24)
+                    HStack(spacing:16) {
+                        SettingsButton(update:desk.updater) { settings = true }
+                        Button { trash = true } label: {
+                            Label("回收站",systemImage:"trash").foregroundStyle(.secondary)
+                        }.buttonStyle(.plain)
+                    }.padding(.leading,24)
                 }.padding(.bottom,8)
         }
         .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)) { _ in now = Date() }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in now = Date() }
+        .sheet(isPresented:$trash) { TrashView(desk:desk) }
         .sheet(isPresented:$settings) { SettingsView(desk:desk) }
         .alert(Product.name,isPresented:Binding(get:{ !desk.error.isEmpty },set:{ if !$0 { desk.error = "" } })) { Button("好") {} } message: { Text(desk.error) }
     }
@@ -156,7 +163,7 @@ struct Inbox: View {
         VStack(spacing:16) {
             Image(systemName:query.isEmpty ? "tray" : "magnifyingglass").font(.system(size:36,weight:.light)).foregroundStyle(.secondary)
             Text(emptyTitle).font(.title3.weight(.medium))
-            if desk.book.items.isEmpty {
+            if !desk.book.items.contains(where:{ $0.deletedAt == nil }) {
                 Button("记一件事") { desk.onQuick() }.buttonStyle(.borderedProminent).controlSize(.large)
                 if shortcuts.value.quick != .off {
                     Text(shortcuts.value.quick.label).foregroundStyle(.secondary)
@@ -433,6 +440,8 @@ private struct InboxColumn: View {
                 Button(item.stage == .paused ? "恢复为待办" : "搁置") {
                     desk.edit(item.id) { $0.stage = $0.stage == .paused ? .inbox : .paused }
                 }.disabled(item.stage == .sorting)
+                Divider()
+                Button("移到回收站",role:.destructive) { desk.moveToTrash(item.id) }
             } label: {
                 Image(systemName:"ellipsis").frame(width:24,height:24).contentShape(Rectangle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
@@ -631,6 +640,8 @@ struct Detail: View {
         .contentShape(Rectangle())
         .contextMenu {
             Button("刷新项目与会话") { desk.refresh() }.disabled(desk.refreshing)
+            Divider()
+            Button("移到回收站",role:.destructive) { desk.moveToTrash(item.id) }
         }
         .sheet(isPresented:$preview,onDismiss:{ selectedComments.removeAll() }) {
             PreviewView(desk:desk,item:item,session:selected,bodyText:desk.book.prompt(item,selected:selectedComments))

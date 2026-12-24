@@ -12,9 +12,10 @@ if [[ "${1:-}" == --shortcuts ]]; then
     .build/check-shortcuts
     exit
 fi
-if [[ "${1:-}" == --groups ]]; then
-    swiftc "${flags[@]}" src/*.swift tests/groups.swift -o .build/check-groups
-    .build/check-groups
+if [[ "${1:-}" == --groups || "${1:-}" == --trash ]]; then
+    scope="${1#--}"
+    swiftc "${flags[@]}" src/*.swift "tests/$scope.swift" -o ".build/check-$scope"
+    ".build/check-$scope"
     exit
 fi
 if [[ "${1:-}" == --interface ]]; then
