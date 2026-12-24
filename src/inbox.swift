@@ -267,6 +267,14 @@ private struct InboxColumn: View {
                 ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(alignment:.leading,spacing:16) {
+                            if !sections.pinned.isEmpty {
+                                VStack(alignment:.leading,spacing:8) {
+                                    Text("置顶").font(.system(size:15,weight:.bold)).frame(height:24)
+                                    ForEach(sections.pinned) { batch in
+                                        batchView(batch).id(batch.id)
+                                    }
+                                }.id("pinned")
+                            }
                             ForEach(sections.days) { day in
                                 VStack(alignment:.leading,spacing:8) {
                                     dayHeader(day)
@@ -286,6 +294,11 @@ private struct InboxColumn: View {
                                     }
                                 }
                             }
+                        }
+                    }
+                    .onChange(of:sections.pinned.first?.tasks.first?.pinnedAt) { previous,current in
+                        if let current, current > (previous ?? .distantPast) {
+                            reader.scrollTo("pinned",anchor:.top)
                         }
                     }
                     .onChange(of:motion.landing) {
@@ -425,6 +438,9 @@ private struct InboxColumn: View {
                 }.buttonStyle(.plain)
             }
             Menu {
+                Button(item.pinnedAt == nil ? "置顶" : "取消置顶") {
+                    desk.edit(item.id) { $0.pinnedAt = $0.pinnedAt == nil ? Date() : nil }
+                }
                 Menu("分类") {
                     Picker("分类",selection:Binding(get:{ item.category },set:{ kind in
                         desk.edit(item.id) { $0.kind = kind }
@@ -455,6 +471,9 @@ private struct InboxColumn: View {
     private func cardContent(_ item:Item,heading:String,editing:Bool) -> some View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:8) {
+                if item.pinnedAt != nil {
+                    Image(systemName:"pin.fill").font(.caption).foregroundStyle(Color.accentColor).accessibilityLabel("已置顶")
+                }
                 if item.priority == .urgent { Image(systemName:"flag.fill").foregroundStyle(.orange).accessibilityLabel("紧急") }
                 if editing {
                     TextField("事项标题",text:$draft)
@@ -477,7 +496,8 @@ private struct InboxColumn: View {
             }
             Spacer(minLength:0)
             HStack(spacing:8) {
-                Text(byCompletion ? item.completedAt ?? item.date : item.date,format:.dateTime.hour().minute())
+                let date = byCompletion ? item.completedAt ?? item.date : item.date
+                Text(date,format:item.pinnedAt == nil ? .dateTime.hour().minute() : .dateTime.month().day().hour().minute())
                 if !item.path.isEmpty { Text(item.path.basename).lineLimit(1) }
                 Spacer(minLength:0)
                 if item.dispatching { ProgressView().controlSize(.mini) }

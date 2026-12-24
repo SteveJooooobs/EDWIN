@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
-if [[ "${EDWIN_TEST_SCOPE:-}" == groups || "${EDWIN_TEST_SCOPE:-}" == trash ]]; then
+if [[ "${EDWIN_TEST_SCOPE:-}" == groups || "${EDWIN_TEST_SCOPE:-}" == trash || "${EDWIN_TEST_SCOPE:-}" == pins ]]; then
     exec bash deploy/build.sh "--$EDWIN_TEST_SCOPE"
 fi
 mkdir -p .build

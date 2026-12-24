@@ -94,6 +94,7 @@ struct Item: Codable, Identifiable {
     }
     var isSubtask:Bool?
     var deletedAt:Date?
+    var pinnedAt:Date?
     var completedAt:Date?
     var completionUnseen:Bool?
     var path = ""
@@ -232,7 +233,7 @@ struct Notebook: Codable {
         let shared:Kind? = explicit.isEmpty ? .task : (explicit.count == 1 ? cues.first ?? nil : nil)
         let replacements = tasks.enumerated().map { offset, part in
             var item = original
-            if offset > 0 { item.id = UUID(); item.comments = nil }
+            if offset > 0 { item.id = UUID(); item.comments = nil; item.pinnedAt = nil }
             item.text = part.text.clean
             if offset > 0 { item.customTitle = nil }
             if offset > 0 || original.title == nil { item.title = part.title?.clean }

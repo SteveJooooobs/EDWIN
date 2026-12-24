@@ -12,7 +12,7 @@ if [[ "${1:-}" == --shortcuts ]]; then
     .build/check-shortcuts
     exit
 fi
-if [[ "${1:-}" == --groups || "${1:-}" == --trash ]]; then
+if [[ "${1:-}" == --groups || "${1:-}" == --trash || "${1:-}" == --pins ]]; then
     scope="${1#--}"
     swiftc "${flags[@]}" src/*.swift "tests/$scope.swift" -o ".build/check-$scope"
     ".build/check-$scope"

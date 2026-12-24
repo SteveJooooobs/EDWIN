@@ -48,8 +48,8 @@ struct InboxBatch: Identifiable {
     let date: Date
     var tasks: [Item]
     var isGroup:Bool { tasks.count > 1 || tasks.first?.isSubtask == true }
-    var remaining:[Item] { tasks.filter { $0.stage != .done } }
-    var completed:[Item] { tasks.filter { $0.stage == .done } }
+    var remaining:[Item] { tasks.filter { $0.stage != .done || $0.pinnedAt != nil } }
+    var completed:[Item] { tasks.filter { $0.stage == .done && $0.pinnedAt == nil } }
     var showsHeader:Bool { tasks.count > 1 || (isGroup && tasks.first?.heading != heading) }
     var heading:String {
         guard let first = tasks.first else { return "" }
@@ -66,20 +66,27 @@ struct InboxDay: Identifiable {
 }
 
 struct ColumnSections {
+    var pinned:[InboxBatch] = []
     let days:[InboxDay]
     var finished:[InboxBatch] = []
 
     init(days:[InboxDay],foldDone:Bool) {
-        guard foldDone else { self.days = days; return }
         var active:[InboxDay] = []
         for day in days {
             var batches:[InboxBatch] = []
-            for batch in day.batches {
-                if batch.remaining.isEmpty { finished.append(batch) }
-                else { batches.append(batch) }
+            for var batch in day.batches {
+                if batch.tasks.contains(where:{ $0.pinnedAt != nil }) {
+                    batch.tasks.sort { ($0.pinnedAt ?? .distantPast) > ($1.pinnedAt ?? .distantPast) }
+                    pinned.append(batch)
+                } else if foldDone && batch.remaining.isEmpty {
+                    finished.append(batch)
+                } else {
+                    batches.append(batch)
+                }
             }
             if !batches.isEmpty { active.append(InboxDay(id:day.id,batches:batches)) }
         }
+        pinned.sort { ($0.tasks.first?.pinnedAt ?? .distantPast) > ($1.tasks.first?.pinnedAt ?? .distantPast) }
         self.days = active
     }
 }
