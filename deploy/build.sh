@@ -12,10 +12,12 @@ if [[ "${1:-}" == --shortcuts ]]; then
     .build/check-shortcuts
     exit
 fi
-if [[ "${1:-}" == --groups || "${1:-}" == --trash || "${1:-}" == --pins ]]; then
+if [[ "${1:-}" == --groups || "${1:-}" == --trash || "${1:-}" == --pins || "${1:-}" == --layout ]]; then
     scope="${1#--}"
-    swiftc "${flags[@]}" src/*.swift "tests/$scope.swift" -o ".build/check-$scope"
-    ".build/check-$scope"
+    source="$scope"
+    if [[ "$scope" == layout ]]; then source=groups; fi
+    swiftc "${flags[@]}" src/*.swift "tests/$source.swift" -o ".build/check-$scope"
+    ".build/check-$scope" "$1"
     exit
 fi
 if [[ "${1:-}" == --interface ]]; then

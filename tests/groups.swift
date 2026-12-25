@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct GroupCheck {
+struct LayoutCheck {
     @MainActor static func main() throws {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
@@ -22,14 +22,18 @@ struct GroupCheck {
             book.items[i].captureTitle = "这是一个很长的想法标题，应该在气泡末尾逐渐淡出"
         }
         try storage.save(book)
-        let desk = try Desk(storage:storage,sorter:{ _,_ in Arrangement() })
-        let window = InboxWindow(contentRect:NSRect(x:0,y:0,width:1056,height:704),
-                                 styleMask:[.titled,.resizable],backing:.buffered,defer:false)
-        let view = NSHostingView(rootView:Inbox(desk:desk,shortcuts:desk.shortcuts).background(Color(nsColor:.windowBackgroundColor)))
-        window.contentView = view
-        window.center()
-        app.activate()
-        window.makeKeyAndOrderFront(nil)
+        var desk = try Desk(storage:storage,sorter:{ _,_ in Arrangement() })
+        func openWindow() -> InboxWindow {
+            let window = InboxWindow(contentRect:NSRect(x:0,y:0,width:1056,height:704),
+                                     styleMask:[.titled,.resizable],backing:.buffered,defer:false)
+            window.contentView = NSHostingView(rootView:Inbox(desk:desk,shortcuts:desk.shortcuts).background(Color(nsColor:.windowBackgroundColor)))
+            window.center()
+            app.activate()
+            window.makeKeyAndOrderFront(nil)
+            return window
+        }
+        var window = openWindow()
+        var view:NSView { window.contentView! }
         defer { window.orderOut(nil) }
         func settle(_ time:Double = 0.2) {
             let end = Date().addingTimeInterval(time)
@@ -62,12 +66,28 @@ struct GroupCheck {
             mouse(.leftMouseUp,x,y)
             settle()
         }
+        func reopen() throws {
+            let previous = window
+            desk = try Desk(storage:storage,sorter:{ _,_ in Arrangement() })
+            window = openWindow()
+            previous.orderOut(nil)
+            settle(0.35)
+        }
         settle(0.4)
         try snapshot("groups")
+        click(120,166)
+        try reopen()
+        let folded = desk.book.folds?[SectionFilter.all.rawValue] ?? []
+        let today = Calendar.current.startOfDay(for:book.items[0].date)
+        check(folded.contains(.day(.task,today)) && !folded.contains(.day(.thought,today)),"日期按列保存")
+        click(120,166)
         click(120,208)
+        try reopen()
+        click(126,68)
+        click(48,68)
         try snapshot("fold")
         click(120,268)
-        check(desk.selection == single,"收起主任务后，下一张便签前移且可点开")
+        check(desk.selection == single,"收起主任务后重新读取数据库，仍能直接点开前移的下一张便签")
         desk.selection = nil
         settle()
         mouse(.leftMouseDown,120,208)
@@ -88,18 +108,24 @@ struct GroupCheck {
         desk.edit(sibling) { $0.stage = .done }
         settle()
         try snapshot("groupPartial")
-        click(120,348)
-        click(120,414)
+        click(120,324)
+        try reopen()
+        click(120,382)
         check(desk.selection == sibling,"主标题下的已完成子项可单独展开")
         desk.selection = nil
         desk.edit(group) { $0.stage = .done }
         settle()
         try snapshot("groupDone")
-        click(120,356)
-        click(120,426)
+        click(120,332)
+        try reopen()
+        click(120,402)
         check(desk.selection == group,"整组已完成时默认折叠到底部并可展开")
         desk.selection = nil
         settle()
+        if CommandLine.arguments.contains("--layout") {
+            try verifyLayout()
+            return
+        }
         click(816,268)
         check(desk.selection == other,"打开想法正文")
         func editors(_ node:NSView) -> [NSTextView] {
@@ -144,5 +170,43 @@ struct GroupCheck {
         }
         check(item.text == "整理新灵感" && comment.text == "留待讨论" && !saved.prompt(item).contains(comment.text)
               && saved.prompt(item,selected:[comment.id]).contains("批注\n留待讨论"),"批注保存且仅在勾选后带入预览")
+
+        func verifyLayout() throws {
+            desk.update { book in
+                for n in 1...12 {
+                    let id = book.capture("这是很长的便签说明，用于检查单行文字在右侧自然渐隐并为滚动条留出空间。")!
+                    book.arrange(id,parts:[],captureTitle:"便签 \(n)")
+                }
+            }
+            func scrolls(_ node:NSView) -> [NSScrollView] {
+                if let scroll = node as? NSScrollView { return [scroll] }
+                return node.subviews.flatMap { scrolls($0) }
+            }
+            for width:CGFloat in [928,1056,1456] {
+                window.setContentSize(NSSize(width:width,height:704))
+                settle(0.35)
+                let lists = scrolls(view)
+                lists.forEach { $0.flashScrollers() }
+                settle(0.1)
+                try snapshot("cards-\(Int(width))")
+                let expected = (min(width,1056)-48)/3-16
+                check(lists.count == 2 && lists.allSatisfy { abs($0.frame.width-expected) < 1 },"窗口宽度 \(Int(width)) 下各列宽度符合上限")
+                if width == 1056,let scroll = lists.first {
+                    scroll.scrollerStyle = .legacy
+                    scroll.autohidesScrollers = false
+                    scroll.hasVerticalScroller = true
+                    settle()
+                    try snapshot("cards-scrollbar")
+                    check(scroll.verticalScroller?.isHidden == false && scroll.contentSize.width < scroll.frame.width,"常显滚动条独立占位")
+                    scroll.scrollerStyle = .overlay
+                    scroll.autohidesScrollers = true
+                }
+            }
+            click(320,216)
+            settle()
+            try snapshot("wideDetail")
+            check(desk.selection != nil,"放大窗口后在居中的任务列进入详情")
+            check(scrolls(view).contains { $0.frame.width == 380 },"宽屏详情侧栏包含左边距共 396 点")
+        }
     }
 }

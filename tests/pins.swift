@@ -77,7 +77,7 @@ struct PinCheck {
         }
         settle()
         try snapshot(window,"pinStart")
-        choose("置顶",326,489)
+        choose("置顶",326,441)
         check(sections().pinned.map(\.id) == [older] && sections().days.count == 1,"三点菜单跨日期置顶且原位无重复")
         choose("置顶",661,204)
         choose("置顶",997,204)

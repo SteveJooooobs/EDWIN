@@ -267,13 +267,13 @@ struct InterfaceCheck {
         store.edit(sibling) { $0.stage = .done }
         RunLoop.main.run(until:Date().addingTimeInterval(0.25))
         try snapshot("partial-done")
-        click(120,444)
+        click(120,396)
         try snapshot("partial-open")
         store.edit(id) { $0.stage = .done }
         RunLoop.main.run(until:Date().addingTimeInterval(0.25))
         try snapshot("group-done")
-        click(120,498)
-        click(120,566)
+        click(120,450)
+        click(120,518)
         precondition(store.selection == id,"底部折叠组展开后可进入已完成子任务")
         store.selection = nil
         RunLoop.main.run(until:Date().addingTimeInterval(0.2))

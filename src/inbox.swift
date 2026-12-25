@@ -8,7 +8,7 @@ struct Inbox: View {
     @State private var range = InboxRange.week
     @State private var now = Date()
     @State private var query = ""
-    @State private var foldedGroups:Set<UUID> = []
+    @State private var searchFolds:Set<InboxFold> = []
     @State private var settings = false
     @State private var trash = false
     @State private var calendarOpen = false
@@ -21,6 +21,7 @@ struct Inbox: View {
         let list = InboxList(items:desk.book.items,range:range,filter:filter,query:query,now:now)
         let active = desk.book.items.first { $0.id == desk.selection && $0.deletedAt == nil }
         GeometryReader { size in
+            let width = min(size.size.width,InboxWindow.standardWidth)
             if let active {
                 HStack(spacing:0) {
                     VStack(spacing:16) {
@@ -30,10 +31,10 @@ struct Inbox: View {
                             }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
                             Spacer()
                             actions
-                        }
+                        }.padding(.trailing,16)
                         column(active.category,list:list,selected:active)
                     }
-                    .padding(16).frame(width:size.size.width * 6/16)
+                    .padding([.vertical,.leading],16).frame(width:width * 6/16)
                     .background(Color(nsColor:.windowBackgroundColor))
                     .overlay(alignment:.trailing) { Divider() }
                     Detail(desk:desk,item:active).id(active.id).frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -43,7 +44,7 @@ struct Inbox: View {
                     HStack(spacing:16) {
                         Text("收件箱").font(.title2.bold())
                         TextField("搜索标题、正文或项目",text:$query)
-                            .textFieldStyle(.roundedBorder).frame(width:size.size.width * 5/16)
+                            .textFieldStyle(.roundedBorder).frame(width:width * 5/16)
                         Spacer()
                         if desk.refreshing { ProgressView().controlSize(.small).help("正在更新项目与会话") }
                         actions
@@ -78,10 +79,10 @@ struct Inbox: View {
                     } else {
                         HStack(alignment:.top,spacing:0) {
                             ForEach(Kind.allCases,id:\.self) { kind in
-                                let width = BoardDrag.column(kind,size:CGSize(width:size.size.width-48,height:0)).width
+                                let columnWidth = BoardDrag.column(kind,size:CGSize(width:width-48,height:0)).width
                                 column(kind,list:list,selected:nil)
-                                    .padding(.horizontal,16)
-                                    .frame(width:width)
+                                    .padding(.leading,16)
+                                    .frame(width:columnWidth)
                                     .background(motion.drag?.target == kind ? Color.accentColor.opacity(0.07) : .clear,in:RoundedRectangle(cornerRadius:8))
                                     .overlay(alignment:.trailing) {
                                         if kind != .thought { Color(nsColor:.separatorColor).frame(width:1) }
@@ -97,6 +98,7 @@ struct Inbox: View {
                         }
                     }
                 }.padding(.horizontal,24).padding(.vertical,16)
+                    .frame(width:width).frame(maxWidth:.infinity)
             }
         }
         .coordinateSpace(name:"inboxPage")
@@ -110,9 +112,9 @@ struct Inbox: View {
                     }
             }
         }
-        .onChange(of:query) { foldedGroups.removeAll() }
+        .onChange(of:query) { searchFolds.removeAll() }
         .onChange(of:filter) {
-            foldedGroups.removeAll()
+            searchFolds.removeAll()
             burst = nil
             guard filter == .done else { return }
             let ids = list.unseen
@@ -125,7 +127,7 @@ struct Inbox: View {
         .safeAreaInset(edge:.bottom,spacing:0) {
             Text("everything in order,everything in motion。")
                 .font(.system(size:10)).tracking(0.4).foregroundStyle(.secondary)
-                .frame(maxWidth:.infinity).frame(height:32)
+                .frame(maxWidth:active == nil ? InboxWindow.standardWidth : .infinity).frame(height:32)
                 .overlay(alignment:.leading) {
                     HStack(spacing:16) {
                         SettingsButton(update:desk.updater) { settings = true }
@@ -149,13 +151,24 @@ struct Inbox: View {
         }
     }
 
+    private var folds:Binding<Set<InboxFold>> {
+        if !query.clean.isEmpty { return $searchFolds }
+        let key = filter.rawValue
+        return Binding(get:{ desk.book.folds?[key] ?? [] },set:{ value in
+            desk.update { book in
+                if book.folds == nil { book.folds = [:] }
+                book.folds?[key] = value
+            }
+        })
+    }
+
     private func column(_ kind:Kind,list:InboxList,selected:Item?) -> some View {
         var days = list.days(for:kind)
         if let selected, !list.items.contains(where:{ $0.id == selected.id }) {
             // 手动改变状态后，详情留在当前事项，返回三栏时仍按原条件筛选。
             days = InboxList(items:[selected]+list.items,range:.all,filter:.all,query:"",now:now).days(for:kind)
         }
-        return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty,byCompletion:filter == .done,foldedGroups:$foldedGroups)
+        return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty,byCompletion:filter == .done,folds:folds)
             .id(kind)
     }
 
@@ -233,11 +246,9 @@ private struct InboxColumn: View {
     let now:Date
     let showAll:Bool
     let byCompletion:Bool
-    @Binding var foldedGroups:Set<UUID>
+    @Binding var folds:Set<InboxFold>
     private var foldDone:Bool { kind == .task && !showAll }
-    @State private var expanded:Set<UUID> = []
     @EnvironmentObject private var motion:BoardMotion
-    @State private var foldedDays: Set<Date> = []
     @State private var renaming:UUID?
     @State private var draft = ""
     @FocusState private var focusedTitle:UUID?
@@ -258,10 +269,10 @@ private struct InboxColumn: View {
                 Text(kind.rawValue).font(.headline)
                 Text("\(days.reduce(0) { $0 + $1.count })").foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
-            }.frame(height:24)
+            }.frame(height:24).padding(.trailing,16)
             if days.isEmpty {
                 Text("暂无" + kind.rawValue).font(.callout).foregroundStyle(.secondary)
-                    .frame(maxWidth:.infinity).padding(.top,32)
+                    .frame(maxWidth:.infinity).padding(.top,32).padding(.trailing,16)
                 Spacer()
             } else {
                 ScrollViewReader { reader in
@@ -278,7 +289,7 @@ private struct InboxColumn: View {
                             ForEach(sections.days) { day in
                                 VStack(alignment:.leading,spacing:8) {
                                     dayHeader(day)
-                                    if !foldedDays.contains(day.id) {
+                                    if !folds.contains(.day(kind,day.id)) {
                                         ForEach(day.batches) { batch in
                                             batchView(batch).id(batch.id)
                                         }
@@ -294,7 +305,7 @@ private struct InboxColumn: View {
                                     }
                                 }
                             }
-                        }
+                        }.padding(.trailing,16)
                     }
                     .onChange(of:sections.pinned.first?.tasks.first?.pinnedAt) { previous,current in
                         if let current, current > (previous ?? .distantPast) {
@@ -304,15 +315,12 @@ private struct InboxColumn: View {
                     .onChange(of:motion.landing) {
                         guard let id = motion.landing,
                               let day = days.first(where:{ $0.batches.contains { $0.id == id } }) else { return }
-                        foldedDays.remove(day.id)
+                        if folds.contains(.day(kind,day.id)) { folds.remove(.day(kind,day.id)) }
                         DispatchQueue.main.async { reader.scrollTo(id) }
                     }
                 }
             }
         }
-        .onChange(of:days.map(\.id)) { foldedDays.removeAll() }
-        .onChange(of:showAll) { foldedDays.removeAll(); expanded.removeAll() }
-        .onChange(of:sections.finished.map(\.id)) { expanded.removeAll() }
     }
 
     private func dayHeader(_ day:InboxDay) -> some View {
@@ -321,9 +329,10 @@ private struct InboxColumn: View {
             ? day.id.formatted(.dateTime.month().day()) : day.id.formatted(.dateTime.year().month().day())
         let title = calendar.isDate(day.id,inSameDayAs:now) ? "今天 · " + date :
             (calendar.isDateInYesterday(day.id) ? "昨天 · " + date : date)
-        let folded = foldedDays.contains(day.id)
+        let key = InboxFold.day(kind,day.id)
+        let folded = folds.contains(key)
         return Button {
-            if folded { foldedDays.remove(day.id) } else { foldedDays.insert(day.id) }
+            folds.formSymmetricDifference([key])
         } label: {
             HStack(spacing:8) {
                 Text(title).font(.system(size:15,weight:.bold))
@@ -339,10 +348,11 @@ private struct InboxColumn: View {
         let completed = foldDone ? batch.completed : []
         let remaining = foldDone ? batch.remaining : batch.tasks
         let done = remaining.isEmpty
-        let open = done ? expanded.contains(batch.id) : !foldedGroups.contains(batch.id)
+        let key = done ? InboxFold.finished(batch.id) : .group(batch.id)
+        let open = done ? folds.contains(key) : !folds.contains(key)
         let block = VStack(alignment:.leading,spacing:8) {
             if batch.showsHeader {
-                groupHeader(batch,open:open,done:done)
+                groupHeader(batch,open:open,key:key)
                 if open {
                     VStack(spacing:8) {
                         ForEach(done ? completed : remaining) { item in card(item,heading:item.heading) }
@@ -369,35 +379,18 @@ private struct InboxColumn: View {
         }
     }
 
-    private func groupHeader(_ batch:InboxBatch,open:Bool,done:Bool) -> some View {
+    private func groupHeader(_ batch:InboxBatch,open:Bool,key:InboxFold) -> some View {
         Button {
-            if done {
-                if open { expanded.remove(batch.id) } else { expanded.insert(batch.id) }
-            } else {
-                if open { foldedGroups.insert(batch.id) } else { foldedGroups.remove(batch.id) }
-            }
+            folds.formSymmetricDifference([key])
         } label: {
             GeometryReader { geo in
                 HStack(spacing:8) {
                     Circle().fill(.secondary).frame(width:8,height:8)
-                    ViewThatFits(in:.horizontal) {
-                        Text(batch.heading).fixedSize()
-                        GeometryReader { area in
-                            Text(batch.heading).fixedSize()
-                                .frame(width:area.size.width,height:area.size.height,alignment:.leading)
-                                .clipped()
-                                .mask {
-                                    HStack(spacing:0) {
-                                        Color.black
-                                        LinearGradient(colors:[.black,.clear],startPoint:.leading,endPoint:.trailing).frame(width:24)
-                                    }
-                                }
-                        }
-                    }
-                    .font(.headline).lineLimit(1).padding(.horizontal,16)
-                    .frame(width:(geo.size.width-16)*2/3,height:32,alignment:.leading)
-                    .background(Color.primary.opacity(0.08).gradient,in:Capsule())
-                    .overlay(Capsule().strokeBorder(.primary.opacity(0.08)))
+                    fadingLine(batch.heading,width:24)
+                        .font(.headline).padding(.horizontal,16)
+                        .frame(width:(geo.size.width-16)*2/3,height:32,alignment:.leading)
+                        .background(Color.primary.opacity(0.08).gradient,in:Capsule())
+                        .overlay(Capsule().strokeBorder(.primary.opacity(0.08)))
                     Spacer(minLength:0)
                     Text("\(batch.tasks.count) 项").font(.caption).foregroundStyle(.secondary)
                     Image(systemName:open ? "chevron.down" : "chevron.right")
@@ -409,9 +402,10 @@ private struct InboxColumn: View {
     }
 
     @ViewBuilder private func disclosure(_ batch:InboxBatch,items:[Item],whole:Bool) -> some View {
-        let open = expanded.contains(batch.id)
+        let key = whole ? InboxFold.finished(batch.id) : .completedChildren(batch.id)
+        let open = folds.contains(key)
         Button {
-            if open { expanded.remove(batch.id) } else { expanded.insert(batch.id) }
+            folds.formSymmetricDifference([key])
         } label: {
             HStack(spacing:8) {
                 Image(systemName:"checkmark.circle").frame(width:16)
@@ -463,9 +457,26 @@ private struct InboxColumn: View {
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
                 .help("更多操作").accessibilityLabel("更多操作").accessibilityValue(item.category.rawValue)
         }
-        .frame(height:96).padding(.trailing,8)
+        .frame(height:72).padding(.trailing,8)
         .padding(.leading,24)
         .background(active ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.045),in:NoteOutline())
+    }
+
+    private func fadingLine(_ text:String,width:CGFloat) -> some View {
+        ViewThatFits(in:.horizontal) {
+            Text(text).fixedSize()
+            GeometryReader { area in
+                Text(text).fixedSize()
+                    .frame(width:area.size.width,height:area.size.height,alignment:.leading)
+                    .clipped()
+                    .mask {
+                        HStack(spacing:0) {
+                            Color.black
+                            LinearGradient(colors:[.black,.clear],startPoint:.leading,endPoint:.trailing).frame(width:width)
+                        }
+                    }
+            }
+        }.lineLimit(1)
     }
 
     private func cardContent(_ item:Item,heading:String,editing:Bool) -> some View {
@@ -490,9 +501,12 @@ private struct InboxColumn: View {
                 }
             }.font(.system(size:16,weight:.semibold))
             if !item.text.clean.isEmpty && item.text.clean.trimmingCharacters(in:.punctuationCharacters) != heading.trimmingCharacters(in:.punctuationCharacters) {
-                Text(item.text.clean).font(.callout).foregroundStyle(Color.primary.opacity(0.56))
-                    .multilineTextAlignment(.leading).lineLimit(2).fixedSize(horizontal:false,vertical:true)
-                    .padding(.vertical,8)
+                Spacer(minLength:0)
+                let preview = item.text.clean.split(whereSeparator: \.isNewline).joined(separator:" ")
+                fadingLine(preview,width:12)
+                    .font(.system(size:NSFont.preferredFont(forTextStyle:.callout).pointSize-1))
+                    .foregroundStyle(Color.primary.opacity(0.56))
+                    .frame(height:16).padding(.trailing,3)
             }
             Spacer(minLength:0)
             HStack(spacing:8) {
@@ -504,7 +518,7 @@ private struct InboxColumn: View {
                 Text(item.stage.title).fixedSize()
                     .foregroundStyle(item.stage == .review ? Color.accentColor : Color.secondary)
             }.font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth:.infinity,alignment:.leading).frame(height:80).contentShape(Rectangle())
+        }.frame(maxWidth:.infinity,alignment:.leading).frame(height:56).contentShape(Rectangle())
     }
 
     private func saveTitle(_ id:UUID) {

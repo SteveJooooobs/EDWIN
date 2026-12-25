@@ -159,7 +159,16 @@ enum Outcome {
     case reply(String, String), failed(String), unknown(String), accepted(String), copied
 }
 
+// 普通组默认展开，已完成组及组内的已完成子项默认收起。只保存偏离默认值的操作。
+enum InboxFold:Hashable,Codable {
+    case group(UUID)
+    case day(Kind,Date)
+    case finished(UUID)
+    case completedChildren(UUID)
+}
+
 struct Notebook: Codable {
+    var folds:[String:Set<InboxFold>]?
     var items: [Item] = []
     var projects: [String: Project] = [:]
     var common = ""
