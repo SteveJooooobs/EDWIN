@@ -73,6 +73,58 @@ struct LayoutCheck {
             previous.orderOut(nil)
             settle(0.35)
         }
+        func scrolls(_ node:NSView) -> [NSScrollView] {
+            if let scroll = node as? NSScrollView { return [scroll] }
+            return node.subviews.flatMap { scrolls($0) }
+        }
+        if CommandLine.arguments.contains("--scroll") {
+            desk.update { book in
+                book.items = []
+                for kind in Kind.allCases {
+                    for n in 1...48 {
+                        let id = book.capture("测试记录 \(n)")!
+                        book.arrange(id,parts:[],captureTitle:"\(kind.rawValue) \(n)")
+                        book.items[0].kind = kind
+                    }
+                }
+            }
+            settle(0.4)
+            func columns() -> [NSScrollView] {
+                scrolls(view).sorted { $0.convert($0.bounds,to:nil).minX < $1.convert($1.bounds,to:nil).minX }
+            }
+            func scroll(_ list:NSScrollView,to y:CGFloat) {
+                list.contentView.scroll(to:NSPoint(x:0,y:y))
+                list.reflectScrolledClipView(list.contentView)
+            }
+            let offsets:[CGFloat] = [803,1237,1846]
+            check(columns().count == 3,"首页三列均可滚动")
+            for (list,y) in zip(columns(),offsets) { scroll(list,to:y) }
+            settle()
+            func positions() -> [CGFloat] { columns().map { $0.documentVisibleRect.minY } }
+            check(positions() == offsets,"三列分别停在不同的便签中间")
+            for (index,kind) in Kind.allCases.enumerated() {
+                click(120+336*CGFloat(index),210)
+                let original = desk.selection
+                check(desk.book.items.first(where:{ $0.id == original })?.category == kind,"从长列表进入\(kind.rawValue)详情")
+                guard let sidebar = scrolls(view).first(where:{ $0.frame.width == 380 }) else {
+                    print("未找到详情侧栏");exit(1)
+                }
+                scroll(sidebar,to:320)
+                settle()
+                check(sidebar.documentVisibleRect.minY == 320,"详情侧栏独立滚动")
+                if kind == .idea {
+                    click(120,220)
+                    check(desk.selection != nil && desk.selection != original,"详情侧栏换一条便签")
+                }
+                click(36,28)
+                let after = positions()
+                check(desk.selection == nil && after == offsets,"从\(kind.rawValue)返回后保留全部滚动位置 \(after)")
+                click(120+336*CGFloat(index),210)
+                check(desk.selection == original,"原位置再次点击仍是同一条便签")
+                click(36,28)
+            }
+            return
+        }
         settle(0.4)
         try snapshot("groups")
         click(120,166)
@@ -177,10 +229,6 @@ struct LayoutCheck {
                     let id = book.capture("这是很长的便签说明，用于检查单行文字在右侧自然渐隐并为滚动条留出空间。")!
                     book.arrange(id,parts:[],captureTitle:"便签 \(n)")
                 }
-            }
-            func scrolls(_ node:NSView) -> [NSScrollView] {
-                if let scroll = node as? NSScrollView { return [scroll] }
-                return node.subviews.flatMap { scrolls($0) }
             }
             for width:CGFloat in [928,1056,1456] {
                 window.setContentSize(NSSize(width:width,height:704))

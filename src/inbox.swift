@@ -22,24 +22,8 @@ struct Inbox: View {
         let active = desk.book.items.first { $0.id == desk.selection && $0.deletedAt == nil }
         GeometryReader { size in
             let width = min(size.size.width,InboxWindow.standardWidth)
-            if let active {
-                HStack(spacing:0) {
-                    VStack(spacing:16) {
-                        HStack {
-                            Button { desk.selection = nil } label: {
-                                Label("返回",systemImage:"chevron.left")
-                            }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
-                            Spacer()
-                            actions
-                        }.padding(.trailing,16)
-                        column(active.category,list:list,selected:active)
-                    }
-                    .padding([.vertical,.leading],16).frame(width:width * 6/16)
-                    .background(Color(nsColor:.windowBackgroundColor))
-                    .overlay(alignment:.trailing) { Divider() }
-                    Detail(desk:desk,item:active).id(active.id).frame(maxWidth:.infinity,maxHeight:.infinity)
-                }
-            } else {
+            // 详情覆盖首页，保留三列各自的原生滚动位置。
+            Group {
                 VStack(alignment:.leading,spacing:16) {
                     HStack(spacing:16) {
                         Text("收件箱").font(.title2.bold())
@@ -99,6 +83,28 @@ struct Inbox: View {
                     }
                 }.padding(.horizontal,24).padding(.vertical,16)
                     .frame(width:width).frame(maxWidth:.infinity)
+            }
+            .opacity(active == nil ? 1 : 0)
+            .disabled(active != nil)
+            .allowsHitTesting(active == nil)
+            .accessibilityHidden(active != nil)
+            if let active {
+                HStack(spacing:0) {
+                    VStack(spacing:16) {
+                        HStack {
+                            Button { desk.selection = nil } label: {
+                                Label("返回",systemImage:"chevron.left")
+                            }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
+                            Spacer()
+                            actions
+                        }.padding(.trailing,16)
+                        column(active.category,list:list,selected:active)
+                    }
+                    .padding([.vertical,.leading],16).frame(width:width * 6/16)
+                    .background(Color(nsColor:.windowBackgroundColor))
+                    .overlay(alignment:.trailing) { Divider() }
+                    Detail(desk:desk,item:active).id(active.id).frame(maxWidth:.infinity,maxHeight:.infinity)
+                }
             }
         }
         .coordinateSpace(name:"inboxPage")
