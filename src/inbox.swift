@@ -518,7 +518,7 @@ private struct InboxColumn: View {
             HStack(spacing:8) {
                 let date = byCompletion ? item.completedAt ?? item.date : item.date
                 Text(date,format:item.pinnedAt == nil ? .dateTime.hour().minute() : .dateTime.month().day().hour().minute())
-                if !item.path.isEmpty { Text(item.path.basename).lineLimit(1) }
+                if !item.linkedPath.isEmpty { Text(item.linkedPath.basename).lineLimit(1) }
                 Spacer(minLength:0)
                 if item.dispatching { ProgressView().controlSize(.mini) }
                 Text(item.stage.title).fixedSize()
@@ -589,7 +589,7 @@ struct Detail: View {
     var sessions: [Session] { desk.catalog.options(item) }
     var selected: Session? { sessions.first { $0.id == item.thread } }
     var ready: Bool {
-        guard !item.busy && !item.text.clean.isEmpty else { return false }
+        guard item.projectEnabled && !item.busy && !item.text.clean.isEmpty else { return false }
         if item.target.copyOnly { return true }
         if item.target == .orca { return selected != nil }
         return !item.path.isEmpty && (item.thread.isEmpty || selected != nil)
@@ -611,16 +611,16 @@ struct Detail: View {
                             }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("任务状态，" + item.stage.title)
                         }
                         if item.busy { ProgressView().controlSize(.small) }
-                        if item.target == .codex, let url = CodexSession.link(item.thread) {
+                        if item.projectEnabled, item.target == .codex, let url = CodexSession.link(item.thread) {
                             sessionButton(url)
                         }
                         Spacer()
                         Text(item.date,format:.dateTime.month().day().hour().minute()).foregroundStyle(.secondary)
                     }
-                    if item.dispatching, item.target == .codex, let entry = item.history.last {
+                    if item.projectEnabled, item.dispatching, item.target == .codex, let entry = item.history.last {
                         ExecutionProgress(start:entry.date,stage:entry.state,activity:desk.activities[item.id])
                     }
-                    if item.offline { Text("在线整理未返回，已按换行和分号拆分。").foregroundStyle(.secondary) }
+                    if item.projectEnabled && item.offline { Text("在线整理未返回，已按换行和分号拆分。").foregroundStyle(.secondary) }
                     VStack(alignment:.leading,spacing:8) {
                         HStack {
                             Text(item.category.rawValue).font(.headline)
@@ -631,10 +631,10 @@ struct Detail: View {
                         }
                         Editor(text:field(\.text),label:"任务内容")
                     }.disabled(item.stage == .sorting)
-                    routing.disabled(item.busy)
+                    if item.projectEnabled { routing.disabled(item.busy) }
                     Divider()
                     comments.disabled(item.stage == .sorting)
-                    if let last = item.history.last {
+                    if item.projectEnabled, let last = item.history.last {
                         Divider()
                         if !last.result.isEmpty {
                             Text(last.state == .review ? "最新结果" : "处理记录").font(.headline)
@@ -665,7 +665,13 @@ struct Detail: View {
             }
             Divider()
             HStack(spacing:8) {
-                if !selectedComments.isEmpty {
+                Toggle("关联项目",isOn:field(\.projectEnabled))
+                    .toggleStyle(.switch).controlSize(.small)
+                    .disabled(item.busy)
+                    .onChange(of:item.projectEnabled) {
+                        if !item.projectEnabled { selectedComments.removeAll() }
+                    }
+                if item.projectEnabled && !selectedComments.isEmpty {
                     Text("已选 \(selectedComments.count) 条批注").foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -673,14 +679,18 @@ struct Detail: View {
                     Button("标为完成") { desk.edit(item.id) { $0.stage = .done } }
                         .disabled(item.stage == .sorting)
                 }
-                Button(item.target.copyOnly ? "预览交接内容" : "预览发送") { preview = true }
-                    .buttonStyle(.borderedProminent).disabled(!ready)
+                if item.projectEnabled {
+                    Button(item.target.copyOnly ? "预览交接内容" : "预览发送") { preview = true }
+                        .buttonStyle(.borderedProminent).disabled(!ready)
+                }
             }.controlSize(.large).padding(.horizontal,24).padding(.vertical,16)
         }
         .contentShape(Rectangle())
         .contextMenu {
-            Button("刷新项目与会话") { desk.refresh() }.disabled(desk.refreshing)
-            Divider()
+            if item.projectEnabled {
+                Button("刷新项目与会话") { desk.refresh() }.disabled(desk.refreshing)
+                Divider()
+            }
             Button("移到回收站",role:.destructive) { desk.moveToTrash(item.id) }
         }
         .sheet(isPresented:$preview,onDismiss:{ selectedComments.removeAll() }) {
@@ -697,10 +707,12 @@ struct Detail: View {
                         Text(comment.date,format:.dateTime.month().day().hour().minute())
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Toggle("带入预览",isOn:Binding(get:{ selectedComments.contains(comment.id) },set:{ checked in
-                            if checked { selectedComments.insert(comment.id) }
-                            else { selectedComments.remove(comment.id) }
-                        })).toggleStyle(.checkbox)
+                        if item.projectEnabled {
+                            Toggle("带入预览",isOn:Binding(get:{ selectedComments.contains(comment.id) },set:{ checked in
+                                if checked { selectedComments.insert(comment.id) }
+                                else { selectedComments.remove(comment.id) }
+                            })).toggleStyle(.checkbox)
+                        }
                     }.font(.caption)
                     Text(comment.text).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 }.padding(.vertical,8)

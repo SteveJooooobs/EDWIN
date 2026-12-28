@@ -77,6 +77,78 @@ struct LayoutCheck {
             if let scroll = node as? NSScrollView { return [scroll] }
             return node.subviews.flatMap { scrolls($0) }
         }
+        func editors(_ node:NSView) -> [NSTextView] {
+            if let field = node as? NSTextView,field.isEditable { return [field] }
+            return node.subviews.flatMap { editors($0) }
+        }
+        if CommandLine.arguments.contains("--project") {
+            let path = "/tmp/示例项目"
+            let comment = Comment(text:"下午再核对一次")
+            desk.edit(sibling) {
+                $0.path = path
+                $0.target = .manual
+                $0.comments = [comment]
+                $0.thread = "示例会话"
+            }
+            desk.update {
+                $0.begin(sibling,body:"查看交付清单")
+                $0.finish(sibling,outcome:.reply("已核对清单","示例会话"))
+            }
+            try reopen()
+            func current(_ id:UUID) -> Item { desk.book.items.first { $0.id == id }! }
+            check(!current(group).projectEnabled && current(sibling).projectEnabled,"无项目默认关闭，已有配置保留")
+            desk.selection = group
+            settle()
+            try snapshot("projectOff")
+            guard let note = editors(view).first(where:{ $0.string.isEmpty }) else { print("找不到批注框");exit(1) }
+            window.makeFirstResponder(note)
+            note.insertText("先记下时间",replacementRange:NSRange(location:0,length:0))
+            settle()
+            click(480,632)
+            try snapshot("projectOn")
+            check(current(group).projectEnabled && note.string == "先记下时间","开启关联项目，批注草稿保留")
+            click(480,632)
+            check(!current(group).projectEnabled && current(sibling).projectEnabled,"各子任务独立开关")
+            let rect = note.convert(note.bounds,to:nil)
+            click(view.bounds.width-64,view.bounds.height-rect.minY-6)
+            check(current(group).comments?.last?.text == "先记下时间","纯任务可以单独保存批注")
+            desk.selection = sibling
+            settle()
+            try snapshot("projectHistory")
+            let linked = current(sibling)
+            click(980,374)
+            click(480,632)
+            try snapshot("projectSimple")
+            check(!current(sibling).projectEnabled && current(sibling).linkedPath.isEmpty,"关闭后隐藏原项目")
+            check(InboxList(items:desk.book.items,range:.all,filter:.all,query:"示例项目",now:Date()).items.isEmpty,"关闭后不再按项目匹配")
+            desk.confirm(linked,body:"先前预览")
+            check(current(sibling).history.count == 1,"关闭后旧预览不能交接")
+            click(480,632)
+            for include in [false,true] {
+                if include { click(980,374) }
+                click(980,632)
+                settle()
+                guard let sheet = window.attachedSheet,let preview = editors(sheet.contentView!).first else {
+                    print("未打开预览");exit(1)
+                }
+                check(preview.string.contains(comment.text) == include,"重新开启后预览只含本次勾选的批注")
+                let escape = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                    windowNumber:sheet.windowNumber,context:nil,characters:"\u{1b}",charactersIgnoringModifiers:"\u{1b}",isARepeat:false,keyCode:53)!
+                app.sendEvent(escape)
+                settle(0.45)
+                check(window.attachedSheet == nil && current(sibling).history.count == 1,"退出预览不发送")
+            }
+            click(480,632)
+            try reopen()
+            let restored = current(sibling)
+            check(!restored.projectEnabled && restored.comments?.first?.id == comment.id && restored.history.count == 1,"重启后保持关闭，已有批注和交接记录保留")
+            desk.selection = sibling
+            settle()
+            click(480,632)
+            let again = current(sibling)
+            check(again.linkedPath == path && again.target == .manual && again.thread == "示例会话" && again.stage == .inbox,"重新开启后恢复项目、接收方和会话，原状态不变")
+            return
+        }
         if CommandLine.arguments.contains("--scroll") {
             desk.update { book in
                 book.items = []
@@ -180,10 +252,6 @@ struct LayoutCheck {
         }
         click(816,268)
         check(desk.selection == other,"打开想法正文")
-        func editors(_ node:NSView) -> [NSTextView] {
-            if let field = node as? NSTextView,field.isEditable { return [field] }
-            return node.subviews.flatMap { editors($0) }
-        }
         guard let body = editors(view).first(where:{ $0.string == "整理灵感" }),
               let note = editors(view).first(where:{ $0.string.isEmpty }) else {
             print("未找到正文或批注框");exit(1)

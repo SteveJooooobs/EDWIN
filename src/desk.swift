@@ -141,7 +141,7 @@ final class Desk: ObservableObject {
 
     func confirm(_ item: Item, body:String) {
         guard !body.clean.isEmpty, let live = book.items.first(where: { $0.id == item.id }),
-              live.deletedAt == nil, !live.busy, live.target == item.target, live.path == item.path, live.thread == item.thread else { return }
+              live.projectEnabled, live.deletedAt == nil, !live.busy, live.target == item.target, live.path == item.path, live.thread == item.thread else { return }
         if !item.thread.isEmpty && book.items.contains(where: { $0.dispatching && $0.target == item.target && $0.thread == item.thread }) {
             error = "此会话正在处理另一项任务，请等它返回。"
             return

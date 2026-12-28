@@ -107,7 +107,7 @@ struct InboxList {
         let term = query.clean
         let searched = items.filter { item in
             guard item.deletedAt == nil else { return false }
-            return term.isEmpty || [item.captureTitle ?? "",item.heading,item.text,item.original,item.path.basename].contains { $0.localizedCaseInsensitiveContains(term) }
+            return term.isEmpty || [item.captureTitle ?? "",item.heading,item.text,item.original,item.linkedPath.basename].contains { $0.localizedCaseInsensitiveContains(term) }
         }
         matches = searched.filter { interval?.contains($0.date) ?? true }
         pending = searched.filter { SectionFilter.pending.matches($0.stage) }

@@ -95,6 +95,7 @@ struct Item: Codable, Identifiable {
     var isSubtask:Bool?
     var deletedAt:Date?
     var pinnedAt:Date?
+    var projectLink:Bool?
     var completedAt:Date?
     var completionUnseen:Bool?
     var path = ""
@@ -104,6 +105,11 @@ struct Item: Codable, Identifiable {
     var priority = Priority.normal
     var ui:Bool?
     var comments:[Comment]?
+    var projectEnabled:Bool {
+        get { projectLink ?? (!path.isEmpty || !thread.isEmpty || target != .codex || !history.isEmpty) }
+        set { projectLink = newValue }
+    }
+    var linkedPath:String { projectEnabled ? path : "" }
     var dispatching:Bool { history.last?.state.dispatching == true }
     var busy:Bool { (stage == .sorting && deletedAt == nil) || dispatching }
     var offline = false
@@ -261,7 +267,7 @@ struct Notebook: Codable {
 
     func prompt(_ item:Item, selected:Set<UUID> = []) -> String {
         var lines = [common]
-        if !item.path.isEmpty { lines += ["项目 · " + item.path, projects[item.path]?.background ?? ""] }
+        if !item.linkedPath.isEmpty { lines += ["项目 · " + item.path, projects[item.path]?.background ?? ""] }
         lines.append("当前任务\n" + item.text)
         let comments = (item.comments ?? []).filter { selected.contains($0.id) }
         if !comments.isEmpty {
