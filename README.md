@@ -2,7 +2,7 @@
 
 EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先用一句话记下任务、点子或想法。等有时间再打开收件箱，决定哪些要自己做，哪些交给 Codex，哪些先放着。
 
-**当前版本 [0.2.16](VERSION)** · [下载 Mac 安装包](https://github.com/SteveJooooobs/EDWIN/releases/latest) · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
+**当前版本 [0.2.17](VERSION)** · [下载 Mac 安装包](https://github.com/SteveJooooobs/EDWIN/releases/latest) · [更新记录](docs/project/version_history.md) · [项目文档](docs/index.md)
 
 下载适合本机处理器的 DMG，打开后把 EDWIN 拖入「应用程序」。在「设置 → 检查更新」点击「检查更新」，发现新版后点「安装并重启」。页面显示下载百分比和大小，校验通过后会自动关闭设置并重启。手动覆盖安装前先退出 EDWIN。当前试用版面向 Apple 芯片的 Mac，要求 macOS 14 或更高版本，采用本地临时签名，未经 Apple 公证。
 
@@ -54,7 +54,7 @@ EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先�
 
 ## 使用智能体
 
-任务详情底部有「关联项目」开关。没有项目和交接配置的事项默认关闭，直接写正文和批注即可。已关联的项目、已配置的接收方或已有的交接记录默认可见。每条子任务独立记住开关状态。关闭后隐藏项目名、会话、交接记录和预览入口，保留配置和历史，重新开启即可继续使用。
+任务文本框右下角有「关联项目」开关。没有项目和交接配置的事项默认关闭，直接写正文和批注即可。已关联的项目、已配置的接收方或已有的交接记录默认可见。每条子任务独立记住开关状态。关闭后隐藏项目名、会话、交接记录和预览入口，保留配置和历史，重新开启即可继续使用。
 
 打开「关联项目」后，在任务内搜索项目名、别名或路径，也可以手动选择文件夹。右键点击详情空白处刷新项目与会话。旧的别名、背景、默认接收方和默认会话继续保留。
 
@@ -86,6 +86,6 @@ EDWIN 是一个常驻 macOS 菜单栏的个人工作台。手头正忙时，先�
 
 [VERSION](VERSION) 记录当前版本号，[更新记录](docs/project/version_history.md) 说明各版改动。构建时二者会写入应用包。本地 Git 从 `v0.2.0` 开始保留版本标签，源码、测试和文档纳入管理，构建产物、个人数据及日志不入库。
 
-从 v0.2.6 开始，每版在 [GitHub Releases](https://github.com/SteveJooooobs/EDWIN/releases) 提供 DMG 和 SHA-256。维护者在 Mac 上完成版本提交、测试和本地标签后，使用已登录的 GitHub CLI 运行 `bash deploy/release.sh --publish`。该命令从标签构建并挂载检验安装包，推送主分支和版本标签，发布更新说明与 DMG，再下载比对。去掉 `--publish` 可只做本机打包验证。
+零散调整攒成一批再发布。逐版变更和 Git 标签保留，主要版本在 [GitHub Releases](https://github.com/SteveJooooobs/EDWIN/releases) 提供 DMG 和 SHA-256。维护者在 Mac 上完成版本提交、测试和本地标签后，使用已登录的 GitHub CLI 运行 `bash deploy/release.sh --publish`。该命令从标签构建并挂载检验安装包，推送主分支和版本标签，发布更新说明与 DMG，再下载比对。去掉 `--publish` 可只做本机打包验证。
 
 从 v0.2.7 起，发布脚本还会使用维护者本机的 `~/.config/edwin-release/signing.key` 为安装包签名。私钥只保存在发布机，换机发布时需安全迁移，不能提交到仓库。EDWIN 会核对 GitHub 文件摘要、内置公钥签名、应用标识、版本、平台和系统要求。安装前请保存随手记和批注草稿，等当前任务结束。

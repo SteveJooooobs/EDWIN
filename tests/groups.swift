@@ -96,6 +96,13 @@ struct LayoutCheck {
             }
             try reopen()
             func current(_ id:UUID) -> Item { desk.book.items.first { $0.id == id }! }
+            func toggleProject() {
+                let task = current(desk.selection!)
+                let text = editors(view).first { $0.string == task.text }!
+                let scroll = text.enclosingScrollView!
+                let frame = scroll.convert(scroll.bounds,to:nil)
+                click(frame.maxX-16,view.bounds.height-frame.minY+16)
+            }
             check(!current(group).projectEnabled && current(sibling).projectEnabled,"无项目默认关闭，已有配置保留")
             desk.selection = group
             settle()
@@ -104,10 +111,10 @@ struct LayoutCheck {
             window.makeFirstResponder(note)
             note.insertText("先记下时间",replacementRange:NSRange(location:0,length:0))
             settle()
-            click(480,632)
+            toggleProject()
             try snapshot("projectOn")
             check(current(group).projectEnabled && note.string == "先记下时间","开启关联项目，批注草稿保留")
-            click(480,632)
+            toggleProject()
             check(!current(group).projectEnabled && current(sibling).projectEnabled,"各子任务独立开关")
             let rect = note.convert(note.bounds,to:nil)
             click(view.bounds.width-64,view.bounds.height-rect.minY-6)
@@ -116,16 +123,16 @@ struct LayoutCheck {
             settle()
             try snapshot("projectHistory")
             let linked = current(sibling)
-            click(980,374)
-            click(480,632)
+            click(980,398)
+            toggleProject()
             try snapshot("projectSimple")
             check(!current(sibling).projectEnabled && current(sibling).linkedPath.isEmpty,"关闭后隐藏原项目")
             check(InboxList(items:desk.book.items,range:.all,filter:.all,query:"示例项目",now:Date()).items.isEmpty,"关闭后不再按项目匹配")
             desk.confirm(linked,body:"先前预览")
             check(current(sibling).history.count == 1,"关闭后旧预览不能交接")
-            click(480,632)
+            toggleProject()
             for include in [false,true] {
-                if include { click(980,374) }
+                if include { click(980,398) }
                 click(980,632)
                 settle()
                 guard let sheet = window.attachedSheet,let preview = editors(sheet.contentView!).first else {
@@ -138,15 +145,24 @@ struct LayoutCheck {
                 settle(0.45)
                 check(window.attachedSheet == nil && current(sibling).history.count == 1,"退出预览不发送")
             }
-            click(480,632)
+            toggleProject()
             try reopen()
             let restored = current(sibling)
             check(!restored.projectEnabled && restored.comments?.first?.id == comment.id && restored.history.count == 1,"重启后保持关闭，已有批注和交接记录保留")
             desk.selection = sibling
             settle()
-            click(480,632)
+            toggleProject()
             let again = current(sibling)
             check(again.linkedPath == path && again.target == .manual && again.thread == "示例会话" && again.stage == .inbox,"重新开启后恢复项目、接收方和会话，原状态不变")
+            let lines = (1...12).map { "交付清单第\($0)行" }.joined(separator:"\n")
+            desk.edit(sibling) { $0.text = lines }
+            settle()
+            let body = editors(view).first { $0.string == lines }!
+            body.scrollToEndOfDocument(nil)
+            settle()
+            try snapshot("projectMultiline")
+            toggleProject()
+            check(!current(sibling).projectEnabled && current(sibling).text == lines,"正文滚到底仍可切换，内容完整")
             return
         }
         if CommandLine.arguments.contains("--scroll") {

@@ -538,9 +538,11 @@ struct Editor: View {
     @Binding var text: String
     var height: CGFloat = 96
     var label: String
+    var bottomInset: CGFloat = 0
     var body: some View {
         TextEditor(text:$text).font(.body).scrollContentBackground(.hidden)
-            .padding(8).frame(height:height).background(Color(nsColor:.textBackgroundColor),in:RoundedRectangle(cornerRadius:8))
+            .padding(8).frame(height:height).padding(.bottom,bottomInset)
+            .background(Color(nsColor:.textBackgroundColor),in:RoundedRectangle(cornerRadius:8))
             .overlay(RoundedRectangle(cornerRadius:8).stroke(.quaternary)).accessibilityLabel(label)
     }
 }
@@ -629,7 +631,17 @@ struct Detail: View {
                                 ForEach(Priority.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                             }.fixedSize()
                         }
-                        Editor(text:field(\.text),label:"任务内容")
+                        Editor(text:field(\.text),label:"任务内容",bottomInset:24)
+                            .overlay(alignment:.bottomTrailing) {
+                                Toggle("关联项目",isOn:field(\.projectEnabled))
+                                    .toggleStyle(.switch).controlSize(.small).fixedSize()
+                                    .scaleEffect(0.8,anchor:.bottomTrailing)
+                                    .padding([.trailing,.bottom],8)
+                                    .disabled(item.busy)
+                                    .onChange(of:item.projectEnabled) {
+                                        if !item.projectEnabled { selectedComments.removeAll() }
+                                    }
+                            }
                     }.disabled(item.stage == .sorting)
                     if item.projectEnabled { routing.disabled(item.busy) }
                     Divider()
@@ -663,27 +675,23 @@ struct Detail: View {
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(24)
             }
-            Divider()
-            HStack(spacing:8) {
-                Toggle("关联项目",isOn:field(\.projectEnabled))
-                    .toggleStyle(.switch).controlSize(.small)
-                    .disabled(item.busy)
-                    .onChange(of:item.projectEnabled) {
-                        if !item.projectEnabled { selectedComments.removeAll() }
+            if item.projectEnabled || item.stage != .done {
+                Divider()
+                HStack(spacing:8) {
+                    if item.projectEnabled && !selectedComments.isEmpty {
+                        Text("已选 \(selectedComments.count) 条批注").foregroundStyle(.secondary)
                     }
-                if item.projectEnabled && !selectedComments.isEmpty {
-                    Text("已选 \(selectedComments.count) 条批注").foregroundStyle(.secondary)
-                }
-                Spacer()
-                if item.stage != .done {
-                    Button("标为完成") { desk.edit(item.id) { $0.stage = .done } }
-                        .disabled(item.stage == .sorting)
-                }
-                if item.projectEnabled {
-                    Button(item.target.copyOnly ? "预览交接内容" : "预览发送") { preview = true }
-                        .buttonStyle(.borderedProminent).disabled(!ready)
-                }
-            }.controlSize(.large).padding(.horizontal,24).padding(.vertical,16)
+                    Spacer()
+                    if item.stage != .done {
+                        Button("标为完成") { desk.edit(item.id) { $0.stage = .done } }
+                            .disabled(item.stage == .sorting)
+                    }
+                    if item.projectEnabled {
+                        Button(item.target.copyOnly ? "预览交接内容" : "预览发送") { preview = true }
+                            .buttonStyle(.borderedProminent).disabled(!ready)
+                    }
+                }.controlSize(.large).padding(.horizontal,24).padding(.vertical,16)
+            }
         }
         .contentShape(Rectangle())
         .contextMenu {

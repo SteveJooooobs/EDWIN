@@ -248,7 +248,7 @@ struct InterfaceCheck {
         precondition(commented.items.first(where:{ $0.id == id })?.stage == .inbox)
         print("通过 输入批注、点击保存、重读数据与状态")
 
-        click(width-78,406)
+        click(width-78,430)
         for include in [true,false] {
             click(width-72,height-70)
             RunLoop.main.run(until:Date().addingTimeInterval(0.2))
