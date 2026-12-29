@@ -81,6 +81,90 @@ struct LayoutCheck {
             if let field = node as? NSTextView,field.isEditable { return [field] }
             return node.subviews.flatMap { editors($0) }
         }
+        if CommandLine.arguments.contains("--subtask") {
+            func key(_ code:UInt16,_ chars:String) {
+                let press = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                    windowNumber:window.windowNumber,context:nil,characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code)!
+                app.sendEvent(press)
+                settle()
+            }
+            settle(0.4)
+            click(120,204)
+            try snapshot("subtaskHeader")
+            click(290,204)
+            try snapshot("subtaskInput")
+            guard let input = window.firstResponder as? NSTextView, input.isFieldEditor else {
+                print("失败 加号没有唤起输入框");exit(1)
+            }
+            key(36,"\r")
+            check(desk.book.items.count == book.items.count,"空白不创建")
+            let raw = "补充清单；核对样例"
+            input.insertText(raw,replacementRange:NSRange(location:NSNotFound,length:0))
+            key(36,"\r")
+            try snapshot("subtaskAdded")
+            let children = desk.book.items.filter { $0.captureID == group }
+            check(children.count == 3 && children.last?.original == raw && children.last?.text == raw,"同一主任务只新增一项并保留输入")
+            let child = children.last!
+            check(child.stage == .inbox && child.category == .task && child.isSubtask == true && !child.projectEnabled && child.history.isEmpty,"新增子任务独立待办")
+            try reopen()
+            check(desk.book.items.contains { $0.id == child.id && $0.captureTitle == "EDWIN智能体计划" },"重启后保留主任务标题和子任务")
+            click(120,428)
+            check(desk.selection == child.id,"保存后自动展开并可点进新子任务")
+            try snapshot("subtaskSidebar")
+            click(325,148)
+            guard let second = window.firstResponder as? NSTextView, second.isFieldEditor else {
+                print("失败 详情侧栏未唤起输入框");exit(1)
+            }
+            second.insertText("取消测试",replacementRange:NSRange(location:NSNotFound,length:0))
+            key(53,"\u{1b}")
+            check(desk.book.items.count == book.items.count+1 && desk.selection == child.id,"侧栏取消不创建、不切换详情")
+            click(325,148)
+            guard let next = window.firstResponder as? NSTextView, next.isFieldEditor else {
+                print("失败 取消后无法重新输入");exit(1)
+            }
+            next.insertText("侧栏补充",replacementRange:NSRange(location:NSNotFound,length:0))
+            settle()
+            click(366,184)
+            check(desk.book.items.last?.text == "侧栏补充" && desk.selection == child.id,"侧栏点勾保存并保持当前详情")
+            desk.selection = nil
+            let yesterday = Calendar.current.date(byAdding:.day,value:-1,to:Date())!
+            desk.update { book in
+                for index in book.items.indices where book.items[index].captureID == other {
+                    book.items[index].date = yesterday
+                    book.items[index].stage = .done
+                }
+            }
+            window.setContentSize(NSSize(width:928,height:704))
+            settle()
+            try snapshot("subtaskNarrow")
+            click(832,202)
+            guard let thought = window.firstResponder as? NSTextView, thought.isFieldEditor else {
+                print("失败 窄窗口没有唤起输入框");exit(1)
+            }
+            thought.insertText("跨日补充",replacementRange:NSRange(location:NSNotFound,length:0))
+            key(36,"\r")
+            let updated = try storage.load()
+            let list = InboxList(items:updated.items,range:.date(yesterday),filter:.all,query:"",now:Date())
+            let batch = list.days(for:.thought).first?.batches.first
+            check(batch?.id == other && batch?.tasks.count == 3 && batch?.tasks.last?.text == "跨日补充","跨日新增归入原日期的想法组")
+            check(batch?.completed.count == 2 && batch?.remaining.count == 1 && Calendar.current.isDateInToday(updated.items.last!.date),"保留原完成状态和新增时间")
+            desk.update { book in
+                for n in 1...10 {
+                    book.items.append(Item(captureID:group,captureDate:child.groupDate,original:raw,text:"示例子项 \(n)",stage:.inbox,isSubtask:true,kind:.task,captureTitle:child.captureTitle))
+                }
+            }
+            settle()
+            click(246,202)
+            guard let long = window.firstResponder as? NSTextView, long.isFieldEditor else {
+                print("失败 长组没有唤起输入框");exit(1)
+            }
+            long.insertText("末项",replacementRange:NSRange(location:NSNotFound,length:0))
+            key(36,"\r")
+            settle()
+            try snapshot("subtaskLong")
+            check(scrolls(view).first!.documentVisibleRect.minY > 700,"长组保存后滚动到新增子任务")
+            return
+        }
         if CommandLine.arguments.contains("--project") {
             let path = "/tmp/示例项目"
             let comment = Comment(text:"下午再核对一次")

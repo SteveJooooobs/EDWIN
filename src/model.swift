@@ -82,6 +82,8 @@ struct Entry: Codable, Identifiable {
 struct Item: Codable, Identifiable {
     var id = UUID()
     var captureID: UUID?
+    var captureDate: Date?
+    var groupDate:Date { captureDate ?? date }
     let original: String
     var date = Date()
     var text: String

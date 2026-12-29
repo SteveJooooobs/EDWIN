@@ -109,7 +109,7 @@ struct InboxList {
             guard item.deletedAt == nil else { return false }
             return term.isEmpty || [item.captureTitle ?? "",item.heading,item.text,item.original,item.linkedPath.basename].contains { $0.localizedCaseInsensitiveContains(term) }
         }
-        matches = searched.filter { interval?.contains($0.date) ?? true }
+        matches = searched.filter { interval?.contains($0.groupDate) ?? true }
         pending = searched.filter { SectionFilter.pending.matches($0.stage) }
         done = searched.filter { $0.stage == .done }
         byCompletion = filter == .done
@@ -117,7 +117,7 @@ struct InboxList {
             self.items = done.sorted { ($0.completedAt ?? $0.date) > ($1.completedAt ?? $1.date) }
         } else {
             let visible = filter == .pending ? pending : matches.filter { filter.matches($0.stage) }
-            self.items = visible.sorted { $0.date > $1.date }
+            self.items = visible.sorted { $0.groupDate > $1.groupDate }
         }
     }
 
@@ -134,7 +134,7 @@ struct InboxList {
                 batches[index].tasks.append(item)
             } else {
                 indices[id] = batches.count
-                batches.append(InboxBatch(id:id,original:item.original,date:byCompletion ? item.completedAt ?? item.date : item.date,tasks:[item]))
+                batches.append(InboxBatch(id:id,original:item.original,date:byCompletion ? item.completedAt ?? item.date : item.groupDate,tasks:[item]))
             }
         }
         let groups = Dictionary(grouping:batches) { calendar.startOfDay(for:$0.date) }

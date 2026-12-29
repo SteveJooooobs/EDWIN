@@ -174,8 +174,28 @@ struct Inbox: View {
             // 手动改变状态后，详情留在当前事项，返回三栏时仍按原条件筛选。
             days = InboxList(items:[selected]+list.items,range:.all,filter:.all,query:"",now:now).days(for:kind)
         }
-        return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty,byCompletion:filter == .done,folds:folds)
+        return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty,byCompletion:filter == .done,folds:folds,addSubtask:addSubtask)
             .id(kind)
+    }
+
+    private func addSubtask(_ batch:InboxBatch,_ raw:String) -> UUID? {
+        guard !raw.clean.isEmpty,let first = batch.tasks.first else { return nil }
+        let item = Item(captureID:batch.id,captureDate:first.groupDate,original:raw,text:raw.clean,
+                        stage:.inbox,isSubtask:true,kind:first.category,captureTitle:batch.heading)
+        let target:SectionFilter = filter.matches(.inbox) ? filter : .pending
+        let day = Calendar.current.startOfDay(for:item.groupDate)
+        guard desk.update({ book in
+            book.items.append(item)
+            book.folds?[target.rawValue]?.remove(.group(batch.id))
+            book.folds?[target.rawValue]?.remove(.day(first.category,day))
+        }) else { return nil }
+        if !query.clean.isEmpty {
+            searchFolds.remove(.group(batch.id))
+            searchFolds.remove(.day(first.category,day))
+            if InboxList(items:[item],range:.all,filter:.all,query:query,now:now).items.isEmpty { query = "" }
+        }
+        filter = target
+        return item.id
     }
 
     private var empty:some View {
@@ -253,6 +273,11 @@ private struct InboxColumn: View {
     let showAll:Bool
     let byCompletion:Bool
     @Binding var folds:Set<InboxFold>
+    let addSubtask:(InboxBatch,String) -> UUID?
+    @State private var adding:UUID?
+    @State private var newText = ""
+    @FocusState private var focusedInput:Bool
+    @State private var added:UUID?
     private var foldDone:Bool { kind == .task && !showAll }
     @EnvironmentObject private var motion:BoardMotion
     @State private var renaming:UUID?
@@ -313,6 +338,12 @@ private struct InboxColumn: View {
                             }
                         }.padding(.trailing,16)
                     }
+                    .onChange(of:adding) {
+                        if adding != nil { reader.scrollTo("subtaskInput") }
+                    }
+                    .onChange(of:added) {
+                        if let added { reader.scrollTo(added) }
+                    }
                     .onChange(of:sections.pinned.first?.tasks.first?.pinnedAt) { previous,current in
                         if let current, current > (previous ?? .distantPast) {
                             reader.scrollTo("pinned",anchor:.top)
@@ -359,9 +390,12 @@ private struct InboxColumn: View {
         let block = VStack(alignment:.leading,spacing:8) {
             if batch.showsHeader {
                 groupHeader(batch,open:open,key:key)
+                if adding == batch.id {
+                    subtaskInput(batch).padding(.leading,16).id("subtaskInput")
+                }
                 if open {
                     VStack(spacing:8) {
-                        ForEach(done ? completed : remaining) { item in card(item,heading:item.heading) }
+                        ForEach(done ? completed : remaining) { item in card(item,heading:item.heading).id(item.id) }
                         if !done && !completed.isEmpty { disclosure(batch,items:completed,whole:false) }
                     }.padding(.leading,16)
                 }
@@ -376,7 +410,7 @@ private struct InboxColumn: View {
                 Color.secondary.opacity(0.35).frame(width:1).frame(width:8).padding(.top,16)
             }
         }
-        return MovableBatch(batch:batch,kind:kind,desk:desk,editing:renaming != nil,content:block)
+        return MovableBatch(batch:batch,kind:kind,desk:desk,editing:renaming != nil || adding != nil,content:block)
         .contextMenu {
             Button("复制原文") {
                 NSPasteboard.general.clearContents()
@@ -386,25 +420,58 @@ private struct InboxColumn: View {
     }
 
     private func groupHeader(_ batch:InboxBatch,open:Bool,key:InboxFold) -> some View {
-        Button {
-            folds.formSymmetricDifference([key])
-        } label: {
-            GeometryReader { geo in
-                HStack(spacing:8) {
-                    Circle().fill(.secondary).frame(width:8,height:8)
-                    fadingLine(batch.heading,width:24)
-                        .font(.headline).padding(.horizontal,16)
-                        .frame(width:(geo.size.width-16)*2/3,height:32,alignment:.leading)
-                        .background(Color.primary.opacity(0.08).gradient,in:Capsule())
-                        .overlay(Capsule().strokeBorder(.primary.opacity(0.08)))
-                    Spacer(minLength:0)
-                    Text("\(batch.tasks.count) 项").font(.caption).foregroundStyle(.secondary)
-                    Image(systemName:open ? "chevron.down" : "chevron.right")
-                        .font(.caption.bold()).foregroundStyle(.secondary).frame(width:8)
-                }.contentShape(Rectangle())
-            }.frame(height:32)
-        }.buttonStyle(.plain).help(batch.heading)
-            .accessibilityLabel(batch.heading).accessibilityValue(open ? "已展开" : "已收起")
+        let toggle = { folds.formSymmetricDifference([key]) }
+        return GeometryReader { geo in
+            HStack(spacing:8) {
+                Button(action:toggle) {
+                    HStack(spacing:8) {
+                        Circle().fill(.secondary).frame(width:8,height:8)
+                        fadingLine(batch.heading,width:24)
+                            .font(.headline).padding(.horizontal,16)
+                            .frame(width:(geo.size.width-16)*2/3,height:32,alignment:.leading)
+                            .background(Color.primary.opacity(0.08).gradient,in:Capsule())
+                            .overlay(Capsule().strokeBorder(.primary.opacity(0.08)))
+                    }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                }.help(batch.heading).accessibilityLabel(batch.heading).accessibilityValue(open ? "已展开" : "已收起")
+                Button {
+                    if adding != batch.id { newText = "" }
+                    adding = batch.id
+                    focusedInput = true
+                } label: {
+                    Circle().fill(.secondary).frame(width:16,height:16)
+                        .overlay {
+                            Capsule().fill(.white).frame(width:8,height:1)
+                            Capsule().fill(.white).frame(width:1,height:8)
+                        }
+                        .frame(width:24,height:24).contentShape(Rectangle())
+                }.help("新增子任务").accessibilityLabel("新增子任务")
+                Button(action:toggle) {
+                    HStack(spacing:8) {
+                        Text("\(batch.tasks.count) 项").font(.caption)
+                        Image(systemName:open ? "chevron.down" : "chevron.right")
+                            .font(.caption.bold()).frame(width:8)
+                    }.foregroundStyle(.secondary).fixedSize().frame(height:32).contentShape(Rectangle())
+                }.accessibilityLabel(open ? "收起子任务" : "展开子任务")
+            }.buttonStyle(.plain)
+        }.frame(height:32)
+    }
+
+    private func subtaskInput(_ batch:InboxBatch) -> some View {
+        func save() {
+            guard let id = addSubtask(batch,newText) else { focusedInput = true; return }
+            adding = nil
+            added = id
+        }
+        return HStack(spacing:8) {
+            TextField("新增子任务",text:$newText)
+                .textFieldStyle(.roundedBorder).focused($focusedInput)
+                .onAppear { focusedInput = true }
+                .onSubmit(save).onExitCommand { adding = nil }
+            Button { adding = nil } label: { Image(systemName:"xmark").frame(width:24,height:24).contentShape(Rectangle()) }
+                .accessibilityLabel("取消")
+            Button(action:save) { Image(systemName:"checkmark").frame(width:24,height:24).contentShape(Rectangle()) }
+                .accessibilityLabel("保存子任务").disabled(newText.clean.isEmpty)
+        }.buttonStyle(.plain).frame(height:32)
     }
 
     @ViewBuilder private func disclosure(_ batch:InboxBatch,items:[Item],whole:Bool) -> some View {
