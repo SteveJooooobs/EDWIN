@@ -50,7 +50,7 @@ struct InboxBatch: Identifiable {
     var isGroup:Bool { tasks.count > 1 || tasks.first?.isSubtask == true }
     var remaining:[Item] { tasks.filter { $0.stage != .done || $0.pinnedAt != nil } }
     var completed:[Item] { tasks.filter { $0.stage == .done && $0.pinnedAt == nil } }
-    var showsHeader:Bool { tasks.count > 1 || (isGroup && tasks.first?.heading != heading) }
+    var showsHeader:Bool { tasks.count > 1 || (isGroup && tasks.first?.captureTitle != nil) }
     var heading:String {
         guard let first = tasks.first else { return "" }
         if !isGroup { return first.cardHeading }
@@ -165,6 +165,7 @@ struct BoardDrag {
         let wall = edge == .right ? lane.maxX-width : lane.minX
         return CGRect(x:wall-pull.width,y:frame.minY+pull.height*0.40,width:width,height:frame.height)
     }
+    var child:UUID?
     var grabY:CGFloat = 0
     var pull = CGSize.zero
     private(set) var entryY:CGFloat = 0

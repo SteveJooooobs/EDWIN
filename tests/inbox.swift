@@ -7,6 +7,10 @@ struct InboxCheck {
         var calendar = Calendar(identifier:.gregorian)
         calendar.timeZone = TimeZone(identifier:"Asia/Shanghai")!
         let now = calendar.date(from:DateComponents(year:2026,month:12,day:23,hour:12))!
+        if Stage.manual.map(\.title) != ["待办","搁置","处理中","待验收","已完成"] {
+            print("失败 三点菜单和详情需要五种手动状态")
+            exit(1)
+        }
         let today = calendar.startOfDay(for:now)
         func day(_ offset:Int) -> Date { calendar.date(byAdding:.day,value:offset,to:today)! }
 
@@ -158,6 +162,27 @@ struct InboxCheck {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:dir) }
         let storage = try Storage(directory:dir)
+        var merge = Notebook()
+        let destination = merge.capture("确认海报")!
+        merge.arrange(destination,parts:[],captureTitle:"展会")
+        let origin = merge.capture("补充访谈")!
+        merge.arrange(origin,parts:[],captureTitle:"调研")
+        merge.items[0].date = day(-31)
+        merge.items[0].stage = .working
+        merge.items[0].thread = "示例会话"
+        merge.items[0].path = "/tmp/调研"
+        merge.items[0].history = [Entry(path:"/tmp/调研",role:.developer,target:.manual,thread:"示例会话",body:"记录",state:.done)]
+        merge.mergeBatch(origin,child:nil,into:destination,kind:.task)
+        try storage.save(merge)
+        let joined = try storage.load()
+        let combined = InboxList(items:joined.items,range:.all,filter:.all,query:"",now:now)
+        precondition(combined.days.count == 1 && combined.days.first?.count == 2)
+        precondition(combined.days[0].batches[0].heading == "展会" && joined.items.map(\.id) == [destination,origin])
+        let incoming = joined.items[1]
+        precondition(incoming.stage == .working && incoming.original == "补充访谈" && incoming.heading == "调研")
+        precondition(incoming.thread == "示例会话" && incoming.linkedPath == "/tmp/调研" && incoming.history.count == 1)
+        precondition(incoming.date == day(-31) && incoming.groupDate == joined.items[0].groupDate)
+        print("通过 两条独立任务跨日期并组，保留标题、原文、创建时间、处理中、项目、会话和交接记录")
         var old = Notebook()
         old.items = [
             Item(original:note,date:now,text:"旧任务一",stage:.inbox),

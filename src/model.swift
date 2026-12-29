@@ -17,9 +17,9 @@ enum Kind: String, Codable, CaseIterable {
 }
 
 enum Stage: String, Codable {
-    case inbox = "待决定", review = "待验收", done = "已完成", paused = "搁置"
+    case inbox = "待决定", working = "处理中", review = "待验收", done = "已完成", paused = "搁置"
     case sorting = "整理中"
-    static let manual: [Stage] = [.inbox,.review,.done,.paused]
+    static let manual: [Stage] = [.inbox,.paused,.working,.review,.done]
     var title:String { self == .inbox || self == .sorting ? "待办" : rawValue }
 
     init(from decoder:Decoder) throws {
@@ -176,6 +176,7 @@ enum InboxFold:Hashable,Codable {
 }
 
 struct Notebook: Codable {
+    var byTask:Bool?
     var folds:[String:Set<InboxFold>]?
     var items: [Item] = []
     var projects: [String: Project] = [:]
@@ -221,6 +222,38 @@ struct Notebook: Codable {
 
     mutating func purge(_ ids:Set<UUID>) {
         items.removeAll { $0.deletedAt != nil && ids.contains($0.id) }
+    }
+
+    mutating func nameGroup(_ id:UUID,_ name:String) {
+        let title = name.split(whereSeparator:\.isNewline).joined(separator:" ").clean
+        guard !title.isEmpty else { return }
+        for i in items.indices where (items[i].captureID ?? items[i].id) == id {
+            items[i].isSubtask = true
+            items[i].captureTitle = title
+        }
+    }
+
+    mutating func mergeBatch(_ source:UUID,child:UUID?,into target:UUID,kind:Kind) {
+        guard source != target,let first = items.first(where:{
+            $0.deletedAt == nil && ($0.captureID ?? $0.id) == target && $0.category == kind
+        }) else { return }
+        let name = first.isSubtask == true ? first.captureTitle ?? String(first.original.clean.prefix(14)) : first.cardHeading
+        let date = first.groupDate
+        nameGroup(target,name)
+        let moves:(Item) -> Bool = {
+            $0.deletedAt == nil && ($0.captureID ?? $0.id) == source && (child == nil || $0.id == child)
+        }
+        let moving = items.filter(moves)
+        items.removeAll(where:moves)
+        for var item in moving {
+            if item.isSubtask != true && item.customTitle == nil { item.title = item.cardHeading }
+            item.captureID = target
+            item.captureTitle = name
+            item.captureDate = date
+            item.isSubtask = true
+            item.kind = kind
+            items.append(item)
+        }
     }
 
     mutating func moveBatch(_ captureID:UUID,to kind:Kind) {

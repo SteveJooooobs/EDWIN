@@ -1,10 +1,43 @@
 import SwiftUI
 
+private extension Stage {
+    var color:NSColor {
+        switch self {
+        case .sorting,.inbox: return .systemGray
+        case .paused: return .systemOrange
+        case .working: return .systemGreen
+        case .review: return .systemBlue
+        case .done: return NSColor(srgbRed:0.82,green:0.58,blue:0.06,alpha:1)
+        }
+    }
+
+    var dot:NSImage {
+        let tint = color
+        return NSImage(size:NSSize(width:12,height:12),flipped:false) { rect in
+            tint.setFill()
+            NSBezierPath(ovalIn:rect.insetBy(dx:1,dy:1)).fill()
+            return true
+        }
+    }
+}
+
+private struct StageOptions:View {
+    @Binding var stage:Stage
+    var body:some View {
+        Picker("任务状态",selection:$stage) {
+            ForEach(Stage.manual,id:\.self) { value in
+                Label { Text(value.title) } icon: { Image(nsImage:value.dot) }.tag(value)
+            }
+        }.pickerStyle(.inline).labelsHidden()
+    }
+}
+
 struct Inbox: View {
     @ObservedObject var desk: Desk
     @ObservedObject var shortcuts: ShortcutManager
     @StateObject private var motion = BoardMotion()
     @State private var filter = SectionFilter.all
+    private var byTask:Bool { desk.book.byTask == true }
     @State private var range = InboxRange.week
     @State private var now = Date()
     @State private var query = ""
@@ -18,7 +51,7 @@ struct Inbox: View {
     @State private var starOrigin = CGPoint.zero
 
     var body: some View {
-        let list = InboxList(items:desk.book.items,range:range,filter:filter,query:query,now:now)
+        let list = InboxList(items:desk.book.items,range:byTask ? .all : range,filter:filter,query:query,now:now)
         let active = desk.book.items.first { $0.id == desk.selection && $0.deletedAt == nil }
         GeometryReader { size in
             let width = min(size.size.width,InboxWindow.standardWidth)
@@ -50,11 +83,19 @@ struct Inbox: View {
                             LinearKeyframe(burst == nil ? 0 : -1,duration:0.04)
                             LinearKeyframe(0,duration:0.05)
                         }
+                        Picker("收件箱视图",selection:Binding(get:{ byTask },set:{ value in
+                            desk.update { $0.byTask = value }
+                        })) {
+                            Text("事件").tag(true)
+                            Text("日期").tag(false)
+                        }.labelsHidden().pickerStyle(.segmented).frame(width:104)
                         Spacer()
-                        if filter == .pending || filter == .done {
-                            Label("全部日期",systemImage:"calendar").foregroundStyle(.secondary)
-                        } else {
-                            dateControls.fixedSize()
+                        if !byTask {
+                            if filter == .pending || filter == .done {
+                                Label("全部日期",systemImage:"calendar").foregroundStyle(.secondary)
+                            } else {
+                                dateControls.fixedSize()
+                            }
                         }
                     }.frame(height:24)
                     Divider()
@@ -74,10 +115,21 @@ struct Inbox: View {
                             }
                         }
                         .coordinateSpace(name:"inboxBoard")
+                        .onPreferenceChange(BoardFrames.self) { motion.frames = $0 }
                         .onGeometryChange(for:CGSize.self) { $0.size } action: { motion.size = $0 }
                         .overlay {
                             if let drag = motion.drag, let lifted = motion.lifted {
                                 DragPreview(drag:drag,content:lifted)
+                                    .opacity(motion.hover == nil ? 1 : 0)
+                                    .animation(.easeOut(duration:0.10),value:motion.hover != nil)
+                                ZStack {
+                                    if let hover = motion.hover {
+                                        let title = drag.batch.tasks.first { $0.id == drag.child }?.heading ?? drag.batch.heading
+                                        MergeRing(hover:hover,title:title,boardWidth:motion.size.width)
+                                            .transition(.opacity)
+                                    }
+                                }.animation(.easeOut(duration:0.10),value:motion.hover?.target)
+                                    .allowsHitTesting(false)
                             }
                         }
                     }
@@ -174,7 +226,7 @@ struct Inbox: View {
             // 手动改变状态后，详情留在当前事项，返回三栏时仍按原条件筛选。
             days = InboxList(items:[selected]+list.items,range:.all,filter:.all,query:"",now:now).days(for:kind)
         }
-        return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty,byCompletion:filter == .done,folds:folds,addSubtask:addSubtask)
+        return InboxColumn(desk:desk,kind:kind,days:days,now:now,showAll:filter != .all || !query.clean.isEmpty,byCompletion:filter == .done,byTask:byTask,folds:folds,addSubtask:addSubtask)
             .id(kind)
     }
 
@@ -185,6 +237,7 @@ struct Inbox: View {
         let target:SectionFilter = filter.matches(.inbox) ? filter : .pending
         let day = Calendar.current.startOfDay(for:item.groupDate)
         guard desk.update({ book in
+            if !batch.isGroup { book.nameGroup(batch.id,batch.heading) }
             book.items.append(item)
             book.folds?[target.rawValue]?.remove(.group(batch.id))
             book.folds?[target.rawValue]?.remove(.day(first.category,day))
@@ -272,6 +325,7 @@ private struct InboxColumn: View {
     let now:Date
     let showAll:Bool
     let byCompletion:Bool
+    let byTask:Bool
     @Binding var folds:Set<InboxFold>
     let addSubtask:(InboxBatch,String) -> UUID?
     @State private var adding:UUID?
@@ -280,6 +334,9 @@ private struct InboxColumn: View {
     @State private var added:UUID?
     private var foldDone:Bool { kind == .task && !showAll }
     @EnvironmentObject private var motion:BoardMotion
+    @State private var renamingGroup:UUID?
+    @FocusState private var groupFocused:Bool
+    @State private var groupDraft = ""
     @State private var renaming:UUID?
     @State private var draft = ""
     @FocusState private var focusedTitle:UUID?
@@ -317,12 +374,18 @@ private struct InboxColumn: View {
                                     }
                                 }.id("pinned")
                             }
-                            ForEach(sections.days) { day in
-                                VStack(alignment:.leading,spacing:8) {
-                                    dayHeader(day)
-                                    if !folds.contains(.day(kind,day.id)) {
-                                        ForEach(day.batches) { batch in
-                                            batchView(batch).id(batch.id)
+                            if byTask {
+                                ForEach(sections.days.flatMap(\.batches)) { batch in
+                                    batchView(batch).id(batch.id)
+                                }
+                            } else {
+                                ForEach(sections.days) { day in
+                                    VStack(alignment:.leading,spacing:8) {
+                                        dayHeader(day)
+                                        if !folds.contains(.day(kind,day.id)) {
+                                            ForEach(day.batches) { batch in
+                                                batchView(batch).id(batch.id)
+                                            }
                                         }
                                     }
                                 }
@@ -352,7 +415,8 @@ private struct InboxColumn: View {
                     .onChange(of:motion.landing) {
                         guard let id = motion.landing,
                               let day = days.first(where:{ $0.batches.contains { $0.id == id } }) else { return }
-                        if folds.contains(.day(kind,day.id)) { folds.remove(.day(kind,day.id)) }
+                        if !byTask && folds.contains(.day(kind,day.id)) { folds.remove(.day(kind,day.id)) }
+                        if folds.contains(.group(id)) { folds.remove(.group(id)) }
                         DispatchQueue.main.async { reader.scrollTo(id) }
                     }
                 }
@@ -395,14 +459,17 @@ private struct InboxColumn: View {
                 }
                 if open {
                     VStack(spacing:8) {
-                        ForEach(done ? completed : remaining) { item in card(item,heading:item.heading).id(item.id) }
+                        ForEach(done ? completed : remaining) { item in childCard(item,batch:batch).id(item.id) }
                         if !done && !completed.isEmpty { disclosure(batch,items:completed,whole:false) }
                     }.padding(.leading,16)
                 }
             } else if remaining.isEmpty {
                 disclosure(batch,items:completed,whole:true)
             } else if let item = remaining.first {
-                card(item,heading:batch.heading)
+                card(item,heading:batch.heading,standalone:batch)
+            }
+            if !batch.showsHeader && adding == batch.id {
+                subtaskInput(batch).padding(.leading,16).id("subtaskInput")
             }
         }
         .background(alignment:.leading) {
@@ -410,8 +477,12 @@ private struct InboxColumn: View {
                 Color.secondary.opacity(0.35).frame(width:1).frame(width:8).padding(.top,16)
             }
         }
-        return MovableBatch(batch:batch,kind:kind,desk:desk,editing:renaming != nil || adding != nil,content:block)
+        return MovableBatch(batch:batch,kind:kind,desk:desk,editing:renaming != nil || adding != nil || renamingGroup != nil,content:block,
+                            liftChild:{ AnyView(card($0,heading:$0.heading)) })
         .contextMenu {
+            if batch.showsHeader {
+                Button("重命名主任务") { editGroup(batch) }
+            }
             Button("复制原文") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(batch.original,forType:.string)
@@ -423,28 +494,34 @@ private struct InboxColumn: View {
         let toggle = { folds.formSymmetricDifference([key]) }
         return GeometryReader { geo in
             HStack(spacing:8) {
-                Button(action:toggle) {
+                let width = min((geo.size.width-16)*2/3,geo.size.width-120)
+                if renamingGroup == batch.id {
                     HStack(spacing:8) {
                         Circle().fill(.secondary).frame(width:8,height:8)
-                        fadingLine(batch.heading,width:24)
-                            .font(.headline).padding(.horizontal,16)
-                            .frame(width:(geo.size.width-16)*2/3,height:32,alignment:.leading)
-                            .background(Color.primary.opacity(0.08).gradient,in:Capsule())
-                            .overlay(Capsule().strokeBorder(.primary.opacity(0.08)))
-                    }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                }.help(batch.heading).accessibilityLabel(batch.heading).accessibilityValue(open ? "已展开" : "已收起")
-                Button {
-                    if adding != batch.id { newText = "" }
-                    adding = batch.id
-                    focusedInput = true
-                } label: {
-                    Circle().fill(.secondary).frame(width:16,height:16)
-                        .overlay {
-                            Capsule().fill(.white).frame(width:8,height:1)
-                            Capsule().fill(.white).frame(width:1,height:8)
-                        }
+                        TextField("主任务标题",text:$groupDraft)
+                            .textFieldStyle(.roundedBorder).focused($groupFocused)
+                            .onAppear { groupFocused = true }
+                            .onSubmit { saveGroup(batch.id) }
+                            .onExitCommand { renamingGroup = nil }
+                            .onChange(of:groupFocused) { if !groupFocused { saveGroup(batch.id) } }
+                    }.frame(maxWidth:.infinity)
+                } else {
+                    Button(action:toggle) {
+                        HStack(spacing:8) {
+                            Circle().fill(.secondary).frame(width:8,height:8)
+                            fadingLine(batch.heading,width:24)
+                                .font(.headline).padding(.horizontal,16)
+                                .frame(width:width,height:32,alignment:.leading)
+                                .background(Color.primary.opacity(0.08).gradient,in:Capsule())
+                                .overlay(Capsule().strokeBorder(.primary.opacity(0.08)))
+                        }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                    }.help(batch.heading).accessibilityLabel(batch.heading).accessibilityValue(open ? "已展开" : "已收起")
+                }
+                Button { editGroup(batch) } label: {
+                    Image(systemName:"pencil").foregroundStyle(.secondary)
                         .frame(width:24,height:24).contentShape(Rectangle())
-                }.help("新增子任务").accessibilityLabel("新增子任务")
+                }.help("重命名主任务").accessibilityLabel("重命名主任务")
+                addButton(batch)
                 Button(action:toggle) {
                     HStack(spacing:8) {
                         Text("\(batch.tasks.count) 项").font(.caption)
@@ -454,6 +531,33 @@ private struct InboxColumn: View {
                 }.accessibilityLabel(open ? "收起子任务" : "展开子任务")
             }.buttonStyle(.plain)
         }.frame(height:32)
+    }
+
+    private func editGroup(_ batch:InboxBatch) {
+        groupDraft = batch.heading
+        renamingGroup = batch.id
+    }
+
+    private func saveGroup(_ id:UUID) {
+        guard renamingGroup == id else { return }
+        renamingGroup = nil
+        if !groupDraft.clean.isEmpty { desk.update { $0.nameGroup(id,groupDraft) } }
+    }
+
+    private func addButton(_ batch:InboxBatch) -> some View {
+        Button {
+            if adding != batch.id { newText = "" }
+            adding = batch.id
+            focusedInput = true
+        } label: {
+            Circle().fill(.secondary).frame(width:16,height:16)
+                .overlay {
+                    Capsule().fill(.white).frame(width:8,height:1)
+                    Capsule().fill(.white).frame(width:1,height:8)
+                }
+                .frame(width:24,height:24).contentShape(Rectangle())
+        }.help("新增子任务").accessibilityLabel("新增子任务").buttonStyle(.plain)
+            .disabled(batch.tasks.contains { $0.stage == .sorting })
     }
 
     private func subtaskInput(_ batch:InboxBatch) -> some View {
@@ -481,7 +585,7 @@ private struct InboxColumn: View {
             folds.formSymmetricDifference([key])
         } label: {
             HStack(spacing:8) {
-                Image(systemName:"checkmark.circle").frame(width:16)
+                Image(systemName:"checkmark.circle").foregroundStyle(Color(nsColor:Stage.done.color)).frame(width:16)
                 Text(whole ? batch.heading : "已完成 \(items.count) 项").lineLimit(1)
                 Spacer(minLength:0)
                 if whole && items.count > 1 { Text("\(items.count) 项").font(.caption) }
@@ -490,11 +594,26 @@ private struct InboxColumn: View {
                 .padding(.horizontal,8).frame(height:32).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityValue(open ? "已展开" : "已收起")
         if open {
-            ForEach(items) { item in card(item,heading:batch.isGroup ? item.heading : batch.heading) }
+            ForEach(items) { item in
+                if whole { card(item,heading:batch.heading,standalone:batch) }
+                else { childCard(item,batch:batch) }
+            }
         }
     }
 
-    private func card(_ item:Item,heading:String) -> some View {
+    private func childCard(_ item:Item,batch:InboxBatch) -> some View {
+        card(item,heading:item.heading)
+            .background(BoardFrames.region(batch.id,kind:kind,child:item.id))
+            .opacity(motion.drag?.child == item.id ? 0 : 1)
+            .contextMenu {
+                Button("复制原文") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(item.original,forType:.string)
+                }
+            }
+    }
+
+    private func card(_ item:Item,heading:String,standalone:InboxBatch? = nil) -> some View {
         let active = item.id == desk.selection
         return HStack(alignment:.top,spacing:8) {
             if renaming == item.id {
@@ -504,6 +623,7 @@ private struct InboxColumn: View {
                     cardContent(item,heading:heading,editing:false)
                 }.buttonStyle(.plain)
             }
+            if let standalone { addButton(standalone).frame(height:16) }
             Menu {
                 Button(item.pinnedAt == nil ? "置顶" : "取消置顶") {
                     desk.edit(item.id) { $0.pinnedAt = $0.pinnedAt == nil ? Date() : nil }
@@ -520,8 +640,10 @@ private struct InboxColumn: View {
                     renaming = item.id
                 }
                 Divider()
-                Button(item.stage == .paused ? "恢复为待办" : "搁置") {
-                    desk.edit(item.id) { $0.stage = $0.stage == .paused ? .inbox : .paused }
+                Menu("状态") {
+                    StageOptions(stage:Binding(get:{ item.stage },set:{ value in
+                        desk.edit(item.id) { $0.stage = value }
+                    }))
                 }.disabled(item.stage == .sorting)
                 Divider()
                 Button("移到回收站",role:.destructive) { desk.moveToTrash(item.id) }
@@ -584,12 +706,12 @@ private struct InboxColumn: View {
             Spacer(minLength:0)
             HStack(spacing:8) {
                 let date = byCompletion ? item.completedAt ?? item.date : item.date
-                Text(date,format:item.pinnedAt == nil ? .dateTime.hour().minute() : .dateTime.month().day().hour().minute())
+                Text(date,format:!byTask && item.pinnedAt == nil ? .dateTime.hour().minute() : .dateTime.month().day().hour().minute())
                 if !item.linkedPath.isEmpty { Text(item.linkedPath.basename).lineLimit(1) }
                 Spacer(minLength:0)
                 if item.dispatching { ProgressView().controlSize(.mini) }
                 Text(item.stage.title).fixedSize()
-                    .foregroundStyle(item.stage == .review ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(Color(nsColor:item.stage.color))
             }.font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth:.infinity,alignment:.leading).frame(height:56).contentShape(Rectangle())
     }
@@ -672,11 +794,9 @@ struct Detail: View {
                             Text("整理中").font(.headline)
                         } else {
                             Menu {
-                                Picker("任务状态",selection:field(\.stage)) {
-                                    ForEach(Stage.manual,id:\.self) { Text($0.title).tag($0) }
-                                }.pickerStyle(.inline).labelsHidden()
+                                StageOptions(stage:field(\.stage))
                             } label: {
-                                Text(item.stage.title).font(.title2.bold())
+                                Text(item.stage.title).font(.title2.bold()).foregroundStyle(Color(nsColor:item.stage.color))
                             }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("任务状态，" + item.stage.title)
                         }
                         if item.busy { ProgressView().controlSize(.small) }

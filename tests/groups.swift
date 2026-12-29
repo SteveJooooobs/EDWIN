@@ -81,13 +81,111 @@ struct LayoutCheck {
             if let field = node as? NSTextView,field.isEditable { return [field] }
             return node.subviews.flatMap { editors($0) }
         }
-        if CommandLine.arguments.contains("--subtask") {
-            func key(_ code:UInt16,_ chars:String) {
-                let press = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
-                    windowNumber:window.windowNumber,context:nil,characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code)!
-                app.sendEvent(press)
-                settle()
+        func key(_ code:UInt16,_ chars:String) {
+            let press = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                windowNumber:window.windowNumber,context:nil,characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code)!
+            app.sendEvent(press)
+            settle()
+        }
+        if CommandLine.arguments.contains("--board") {
+            settle(0.35)
+            let center = NotificationCenter.default
+            let observer = center.addObserver(forName:NSMenu.didBeginTrackingNotification,object:nil,queue:.main) { event in
+                guard let menu = event.object as? NSMenu else { return }
+                DispatchQueue.main.async {
+                    let stages = menu.item(withTitle:"状态")?.submenu
+                    stages?.update()
+                    menu.cancelTracking()
+                    if let stages,let i = stages.items.firstIndex(where:{ $0.title == "处理中" }) {
+                        stages.performActionForItem(at:i)
+                    }
+                }
             }
+            click(326,402)
+            center.removeObserver(observer)
+            try snapshot("boardStatus")
+            check(desk.book.items.first { $0.id == single }?.stage == .working,"独立任务三点菜单切换处理中")
+            desk.edit(single) { $0.comments = [Comment(text:"保留批注")]; $0.stage = .review }
+            settle(0.4)
+            try snapshot("boardInitial")
+            click(293,401)
+            guard let input = window.firstResponder as? NSTextView,input.isFieldEditor else {
+                print("失败 独立任务没有新增入口");exit(1)
+            }
+            input.insertText("确认参会名单",replacementRange:NSRange(location:NSNotFound,length:0))
+            key(36,"\r")
+            try snapshot("boardPromoted")
+            let family = desk.book.items.filter { $0.captureID == single }
+            check(family.count == 2 && family.allSatisfy { $0.isSubtask == true && $0.captureTitle == "确认时间" },"独立任务变成主任务")
+            check(family[0].comments?.count == 1 && family[0].stage == .review && family[1].stage == .inbox,"原任务状态批注保留，新项独立待办")
+            click(257,402)
+            guard let title = window.firstResponder as? NSTextView,title.isFieldEditor else {
+                print("失败 无法编辑主标题");exit(1)
+            }
+            title.selectAll(nil)
+            title.insertText("会务安排",replacementRange:NSRange(location:NSNotFound,length:0))
+            key(36,"\r")
+            try reopen()
+            check(desk.book.items.filter { $0.captureTitle == "会务安排" }.count == 2 && desk.book.items.first { $0.id == single }?.text == "明天确认时间","改组名持久化且不改正文")
+            desk.edit(other) { $0.date = Calendar.current.date(byAdding:.day,value:-30,to:Date())! }
+            settle()
+            click(362,68)
+            try snapshot("boardBlocks")
+            check(desk.book.byTask == true,"事件切换为全部日期的任务块")
+            try reopen()
+            check(desk.book.byTask == true,"重启记住视图")
+            click(416,68)
+            check(desk.book.byTask == false,"日期切回原日期范围")
+            func hover(_ y:CGFloat) {
+                mouse(.leftMouseDown,120,402)
+                mouse(.leftMouseDragged,120,364)
+                mouse(.leftMouseDragged,120,y)
+            }
+            hover(204)
+            settle(0.18)
+            mouse(.leftMouseUp,120,204)
+            settle(0.45)
+            check(desk.book.items.filter { $0.captureID == single }.count == 2,"短暂停留不合并")
+            hover(204)
+            settle(0.35)
+            try snapshot("boardHover")
+            settle(0.55)
+            try snapshot("boardReady")
+            mouse(.leftMouseDragged,120,402)
+            mouse(.leftMouseDragged,120,204)
+            mouse(.leftMouseUp,120,204)
+            settle(0.45)
+            check(desk.book.items.filter { $0.captureID == single }.count == 2,"满环移开再回到目标需要重新计时")
+            hover(204)
+            settle(0.95)
+            mouse(.leftMouseUp,120,204)
+            settle(0.4)
+            try snapshot("boardMerged")
+            try reopen()
+            let merged = desk.book.items.filter { $0.captureID == group }
+            check(merged.count == 4 && Set(merged.compactMap(\.captureTitle)) == ["EDWIN智能体计划"],"主任务拖至另一组，满环松手后按目标标题合并")
+            check(merged.first { $0.id == single }?.comments?.count == 1 && merged.first { $0.id == single }?.stage == .review,"合并保留子任务编号、状态和批注")
+            desk.edit(other) { $0.date = Date() }
+            settle()
+            mouse(.leftMouseDown,120,262)
+            mouse(.leftMouseDragged,170,262)
+            try snapshot("boardChild")
+            mouse(.leftMouseDragged,810,204)
+            settle(0.95)
+            mouse(.leftMouseUp,810,204)
+            settle(0.45)
+            try snapshot("boardMoved")
+            try reopen()
+            let source = desk.book.items.filter { $0.captureID == group }
+            let moved = desk.book.items.first { $0.id == group }
+            check(source.count == 3 && moved?.captureID == other && moved?.category == .thought,"拖首个子任务仅移动该条，原组保留其余三条")
+            check(source.contains { $0.id == sibling && $0.category == .task } && desk.book.items.count == 6,"跨栏合并保持其他成员和总数")
+            window.setContentSize(NSSize(width:928,height:704))
+            settle()
+            try snapshot("boardNarrow")
+            return
+        }
+        if CommandLine.arguments.contains("--subtask") {
             settle(0.4)
             click(120,204)
             try snapshot("subtaskHeader")
