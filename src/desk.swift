@@ -17,6 +17,7 @@ final class Desk: ObservableObject {
     let updater = AppUpdate()
     var hasQuickDraft:() -> Bool = { false }
     var hasCommentDraft = false
+    var subtaskDrafts = Set<UUID>()
     let shortcuts = ShortcutManager()
     var onQuick: () -> Void = {}
     private let storage: Storage

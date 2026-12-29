@@ -43,12 +43,12 @@ final class AppUpdate:ObservableObject {
 
     private func ensureReady(_ desk:Desk) throws {
         guard !desk.book.items.contains(where:{$0.busy}),desk.connections.busy.isEmpty,
-              desk.connections.signingIn == nil,!desk.hasQuickDraft(),!desk.hasCommentDraft else {
+              desk.connections.signingIn == nil,!desk.hasQuickDraft(),!desk.hasCommentDraft,desk.subtaskDrafts.isEmpty else {
             throw InstallError("请先保存草稿，等正在处理的任务结束后再更新。")
         }
     }
 
-    func install(_ desk:Desk,dismiss:@escaping () -> Void) {
+    func install(_ desk:Desk,dismiss:(() -> Void)? = nil) {
         guard let available,!busy else { return }
         installing = true
         message = "正在下载安装包…"
@@ -74,12 +74,12 @@ final class AppUpdate:ObservableObject {
                 try ensureReady(desk)
                 message = "正在安装并重启…"
                 dismissed = true
-                try await Self.closeSettings(dismiss)
+                try await Self.closeSettings { dismiss?() }
                 try ensureReady(desk)
                 try Self.restart(installed:installed,staged:staged)
             } catch {
                 message = error.localizedDescription
-                if dismissed { desk.error = message }
+                if dismissed || dismiss == nil { desk.error = message }
             }
         }
     }

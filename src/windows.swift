@@ -25,10 +25,68 @@ final class CapturePanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
+final class InboxSearchField:NSSearchField,NSSearchFieldDelegate {
+    var change:(String) -> Void = { _ in }
+    var focus:(Bool) -> Void = { _ in }
+    override var canBecomeKeyView:Bool { false }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        (window as? InboxWindow)?.searchField = self
+    }
+
+    override func mouseDown(with event:NSEvent) {
+        if currentEditor() == nil && stringValue.isEmpty {
+            window?.makeFirstResponder(self)
+        } else { super.mouseDown(with:event) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let ready = super.becomeFirstResponder()
+        if ready { focus(true) }
+        return ready
+    }
+
+    func controlTextDidChange(_ obj:Notification) { change(stringValue) }
+    func controlTextDidEndEditing(_ obj:Notification) { focus(false) }
+}
+
+struct InboxSearch:NSViewRepresentable {
+    @Binding var text:String
+    @Binding var focused:Bool
+
+    func makeNSView(context:Context) -> InboxSearchField {
+        let field = InboxSearchField()
+        field.delegate = field
+        field.change = { text = $0 }
+        field.focus = { focused = $0 }
+        field.setAccessibilityLabel("搜索标题、正文或项目")
+        field.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        return field
+    }
+
+    func updateNSView(_ field:InboxSearchField,context:Context) {
+        if field.stringValue != text,(field.currentEditor() as? NSTextView)?.hasMarkedText() != true { field.stringValue = text }
+        field.placeholderString = focused ? "搜索" : ""
+    }
+}
+
 final class InboxWindow: NSWindow {
+    weak var searchField:InboxSearchField?
+
+    override func resignKey() {
+        if searchField?.currentEditor() != nil { makeFirstResponder(nil) }
+        super.resignKey()
+    }
+
     static let standardWidth:CGFloat = 1056
 
     override func sendEvent(_ event:NSEvent) {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown,
+           let field = searchField, field.currentEditor() != nil,
+           !field.bounds.contains(field.convert(event.locationInWindow,from:nil)) {
+            makeFirstResponder(nil)
+        }
         if event.type == .leftMouseDown, let editor = firstResponder as? NSTextView,
            editor.isEditable, !editor.isFieldEditor {
             let area = editor.enclosingScrollView ?? editor

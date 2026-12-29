@@ -3,12 +3,24 @@ import CoreGraphics
 
 enum SectionFilter: String, CaseIterable {
     case all = "全部", pending = "待推进", review = "待验收", done = "已完成"
+    case paused = "搁置", working = "处理中"
+    static let shortcuts:[Self] = [.all,.pending,.review,.done]
+    var stage:Stage? {
+        switch self {
+        case .all: return nil
+        case .pending: return .inbox
+        case .paused: return .paused
+        case .working: return .working
+        case .review: return .review
+        case .done: return .done
+        }
+    }
+
     func matches(_ stage:Stage) -> Bool {
         switch self {
         case .all: return true
         case .pending: return stage == .inbox || stage == .sorting
-        case .review: return stage == .review
-        case .done: return stage == .done
+        case .review,.done,.paused,.working: return self.stage == stage
         }
     }
 }

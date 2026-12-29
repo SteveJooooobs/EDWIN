@@ -41,6 +41,9 @@ struct Inbox: View {
     @State private var range = InboxRange.week
     @State private var now = Date()
     @State private var query = ""
+    @State private var searchFocused = false
+    @State private var centimeter:CGFloat = 48
+
     @State private var searchFolds:Set<InboxFold> = []
     @State private var settings = false
     @State private var trash = false
@@ -49,6 +52,31 @@ struct Inbox: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var burst:StarBurst?
     @State private var starOrigin = CGPoint.zero
+
+    private func measure(_ screen:NSScreen?) {
+        guard let screen,let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return }
+        let mm = CGDisplayScreenSize(number.uint32Value).width
+        if mm > 0 { centimeter = (screen.frame.width*10/mm).rounded() }
+    }
+
+    private var statusFilter:some View {
+        Menu {
+            Picker("按状态筛选",selection:$filter) {
+                Text("全部状态").tag(SectionFilter.all)
+                ForEach([SectionFilter.pending,.paused,.working,.review,.done],id:\.self) { option in
+                    if let stage = option.stage {
+                        Label { Text(stage.title) } icon: { Image(nsImage:stage.dot) }.tag(option)
+                    }
+                }
+            }.pickerStyle(.inline).labelsHidden()
+        } label: {
+            Label(filter.stage?.title ?? "状态",systemImage:"line.3.horizontal.decrease.circle")
+        }.fixedSize().accessibilityLabel("按状态筛选")
+    }
+
+    private var shortcutFilter:Binding<SectionFilter?> {
+        Binding(get:{ SectionFilter.shortcuts.contains(filter) ? filter : nil },set:{ if let value = $0 { filter = value } })
+    }
 
     var body: some View {
         let list = InboxList(items:desk.book.items,range:byTask ? .all : range,filter:filter,query:query,now:now)
@@ -60,16 +88,22 @@ struct Inbox: View {
                 VStack(alignment:.leading,spacing:16) {
                     HStack(spacing:16) {
                         Text("收件箱").font(.title2.bold())
-                        TextField("搜索标题、正文或项目",text:$query)
-                            .textFieldStyle(.roundedBorder).frame(width:width * 5/16)
+                        InboxSearch(text:$query,focused:$searchFocused)
+                            .frame(width:centimeter * (searchFocused || !query.isEmpty ? 3 : 1),height:24)
+                            .animation(reduced ? nil : .easeInOut(duration:0.18),value:searchFocused || !query.isEmpty)
+                            .onAppear { measure(NSScreen.main) }
+                            .onReceive(NotificationCenter.default.publisher(for:NSWindow.didChangeScreenNotification)) {
+                                if let window = $0.object as? InboxWindow { measure(window.screen) }
+                            }
+                        statusFilter
                         Spacer()
                         if desk.refreshing { ProgressView().controlSize(.small).help("正在更新项目与会话") }
                         actions
                     }
                     HStack(spacing:16) {
-                        Picker("任务状态",selection:$filter) {
-                            ForEach(SectionFilter.allCases,id:\.self) { option in
-                                Text("\(option.rawValue) \(list.count(option))").tag(option)
+                        Picker("任务状态",selection:shortcutFilter) {
+                            ForEach(SectionFilter.shortcuts,id:\.self) { option in
+                                Text("\(option.rawValue) \(list.count(option))").tag(Optional(option))
                             }
                         }.labelsHidden().pickerStyle(.segmented).fixedSize()
                         .onGeometryChange(for:CGRect.self) { $0.frame(in:.named("inboxPage")) } action: { frame in
@@ -188,7 +222,7 @@ struct Inbox: View {
                 .frame(maxWidth:active == nil ? InboxWindow.standardWidth : .infinity).frame(height:32)
                 .overlay(alignment:.leading) {
                     HStack(spacing:16) {
-                        SettingsButton(update:desk.updater) { settings = true }
+                        SettingsButton(update:desk.updater,desk:desk) { settings = true }
                         Button { trash = true } label: {
                             Label("回收站",systemImage:"trash").foregroundStyle(.secondary)
                         }.buttonStyle(.plain)
@@ -272,6 +306,7 @@ struct Inbox: View {
         case .pending: return "没有待推进任务"
         case .review: return "这段时间没有待验收任务"
         case .done: return "暂无已完成任务"
+        case .paused,.working: return "没有符合状态的任务"
         case .all: return "这段时间没有记录"
         }
     }
@@ -306,15 +341,30 @@ struct Inbox: View {
 
 private struct SettingsButton:View {
     @ObservedObject var update:AppUpdate
+    let desk:Desk
     let open:() -> Void
 
     var body:some View {
         Button(action:open) {
-            HStack(spacing:8) {
-                Label("设置",systemImage:"gearshape").foregroundStyle(.secondary)
-                if update.available != nil { Text("有新版本").foregroundStyle(Color.accentColor) }
+            Label("设置",systemImage:"gearshape").foregroundStyle(.secondary)
+        }.buttonStyle(.plain).disabled(update.installing)
+        if let release = update.available {
+            if update.installing {
+                HStack(spacing:8) {
+                    ProgressView(value:update.progress?.fraction).progressViewStyle(.circular).controlSize(.small)
+                    if let fraction = update.progress?.fraction {
+                        Text(fraction,format:.percent.precision(.fractionLength(0))).monospacedDigit()
+                    }
+                }.help(update.message).accessibilityLabel("正在更新 EDWIN")
+            } else {
+                Button { update.install(desk) } label: {
+                    Image(systemName:"arrow.down.circle.fill").font(.system(size:18))
+                        .foregroundStyle(Color.accentColor).frame(width:24,height:24).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(update.busy)
+                    .help("下载并安装 EDWIN " + release.tag_name + "，完成后自动重启")
+                    .accessibilityLabel("下载并安装更新")
             }
-        }.buttonStyle(.plain)
+        }
     }
 }
 
@@ -330,6 +380,7 @@ private struct InboxColumn: View {
     let addSubtask:(InboxBatch,String) -> UUID?
     @State private var adding:UUID?
     @State private var newText = ""
+    @State private var draftID = UUID()
     @FocusState private var focusedInput:Bool
     @State private var added:UUID?
     private var foldDone:Bool { kind == .task && !showAll }
@@ -422,6 +473,11 @@ private struct InboxColumn: View {
                 }
             }
         }
+        .onChange(of:adding != nil && !newText.isEmpty) { _,hasDraft in
+            if hasDraft { desk.subtaskDrafts.insert(draftID) }
+            else { desk.subtaskDrafts.remove(draftID) }
+        }
+        .onDisappear { desk.subtaskDrafts.remove(draftID) }
     }
 
     private func dayHeader(_ day:InboxDay) -> some View {
@@ -481,7 +537,8 @@ private struct InboxColumn: View {
                             liftChild:{ AnyView(card($0,heading:$0.heading)) })
         .contextMenu {
             if batch.showsHeader {
-                Button("重命名主任务") { editGroup(batch) }
+                addButton(batch)
+                Button("重命名") { editGroup(batch) }
             }
             Button("复制原文") {
                 NSPasteboard.general.clearContents()
@@ -494,34 +551,35 @@ private struct InboxColumn: View {
         let toggle = { folds.formSymmetricDifference([key]) }
         return GeometryReader { geo in
             HStack(spacing:8) {
-                let width = min((geo.size.width-16)*2/3,geo.size.width-120)
-                if renamingGroup == batch.id {
-                    HStack(spacing:8) {
-                        Circle().fill(.secondary).frame(width:8,height:8)
+                Circle().fill(.secondary).frame(width:8,height:8)
+                HStack(spacing:8) {
+                    if renamingGroup == batch.id {
                         TextField("主任务标题",text:$groupDraft)
-                            .textFieldStyle(.roundedBorder).focused($groupFocused)
+                            .textFieldStyle(.plain).focused($groupFocused)
                             .onAppear { groupFocused = true }
                             .onSubmit { saveGroup(batch.id) }
                             .onExitCommand { renamingGroup = nil }
                             .onChange(of:groupFocused) { if !groupFocused { saveGroup(batch.id) } }
-                    }.frame(maxWidth:.infinity)
-                } else {
-                    Button(action:toggle) {
-                        HStack(spacing:8) {
-                            Circle().fill(.secondary).frame(width:8,height:8)
-                            fadingLine(batch.heading,width:24)
-                                .font(.headline).padding(.horizontal,16)
-                                .frame(width:width,height:32,alignment:.leading)
-                                .background(Color.primary.opacity(0.08).gradient,in:Capsule())
-                                .overlay(Capsule().strokeBorder(.primary.opacity(0.08)))
-                        }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                    }.help(batch.heading).accessibilityLabel(batch.heading).accessibilityValue(open ? "已展开" : "已收起")
+                        Button { saveGroup(batch.id) } label: {
+                            Image(systemName:"checkmark").frame(width:24,height:24).contentShape(Rectangle())
+                        }.accessibilityLabel("保存标题")
+                    } else {
+                        Button(action:toggle) {
+                            fadingLine(batch.heading,width:16)
+                                .frame(maxWidth:.infinity,minHeight:32,alignment:.leading)
+                                .contentShape(Rectangle())
+                        }.help(batch.heading).accessibilityLabel(batch.heading).accessibilityValue(open ? "已展开" : "已收起")
+                        Button { editGroup(batch) } label: {
+                            Image(systemName:"pencil").foregroundStyle(.secondary)
+                                .frame(width:24,height:24).contentShape(Rectangle())
+                        }.help("重命名").accessibilityLabel("重命名")
+                    }
                 }
-                Button { editGroup(batch) } label: {
-                    Image(systemName:"pencil").foregroundStyle(.secondary)
-                        .frame(width:24,height:24).contentShape(Rectangle())
-                }.help("重命名主任务").accessibilityLabel("重命名主任务")
-                addButton(batch)
+                .font(.headline).padding(.leading,16).padding(.trailing,8)
+                .frame(width:(geo.size.width-16)*2/3,height:32)
+                .background(Color.primary.opacity(0.08).gradient,in:Capsule())
+                .overlay(Capsule().strokeBorder(.primary.opacity(0.08)).allowsHitTesting(false))
+                Spacer(minLength:0)
                 Button(action:toggle) {
                     HStack(spacing:8) {
                         Text("\(batch.tasks.count) 项").font(.caption)
@@ -545,19 +603,11 @@ private struct InboxColumn: View {
     }
 
     private func addButton(_ batch:InboxBatch) -> some View {
-        Button {
+        Button("新增子任务") {
             if adding != batch.id { newText = "" }
             adding = batch.id
             focusedInput = true
-        } label: {
-            Circle().fill(.secondary).frame(width:16,height:16)
-                .overlay {
-                    Capsule().fill(.white).frame(width:8,height:1)
-                    Capsule().fill(.white).frame(width:1,height:8)
-                }
-                .frame(width:24,height:24).contentShape(Rectangle())
-        }.help("新增子任务").accessibilityLabel("新增子任务").buttonStyle(.plain)
-            .disabled(batch.tasks.contains { $0.stage == .sorting })
+        }.disabled(batch.tasks.contains { $0.stage == .sorting })
     }
 
     private func subtaskInput(_ batch:InboxBatch) -> some View {
@@ -623,8 +673,8 @@ private struct InboxColumn: View {
                     cardContent(item,heading:heading,editing:false)
                 }.buttonStyle(.plain)
             }
-            if let standalone { addButton(standalone).frame(height:16) }
             Menu {
+                if let standalone { addButton(standalone) }
                 Button(item.pinnedAt == nil ? "置顶" : "取消置顶") {
                     desk.edit(item.id) { $0.pinnedAt = $0.pinnedAt == nil ? Date() : nil }
                 }

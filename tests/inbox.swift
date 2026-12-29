@@ -35,6 +35,9 @@ struct InboxCheck {
         func list(_ range:InboxRange = .week, _ filter:SectionFilter = .all, _ query:String = "") -> InboxList {
             InboxList(items:book.items,range:range,filter:filter,query:query,now:now,calendar:calendar)
         }
+        precondition(list(.all,.paused).items.map(\.text) == ["昨天","历史"])
+        precondition(list(.week,.paused).items.map(\.text) == ["昨天"])
+        precondition(list(.all,.working).items.isEmpty)
         let recent = list()
         precondition(recent.days.map(\.id) == [today,day(-1),day(-6)])
         precondition(recent.days[0].batches.count == 2 && recent.days[0].count == 3)
@@ -178,6 +181,8 @@ struct InboxCheck {
         let combined = InboxList(items:joined.items,range:.all,filter:.all,query:"",now:now)
         precondition(combined.days.count == 1 && combined.days.first?.count == 2)
         precondition(combined.days[0].batches[0].heading == "展会" && joined.items.map(\.id) == [destination,origin])
+        let working = InboxList(items:joined.items,range:.all,filter:.working,query:"调研",now:now)
+        precondition(working.items.map(\.id) == [origin])
         let incoming = joined.items[1]
         precondition(incoming.stage == .working && incoming.original == "补充访谈" && incoming.heading == "调研")
         precondition(incoming.thread == "示例会话" && incoming.linkedPath == "/tmp/调研" && incoming.history.count == 1)

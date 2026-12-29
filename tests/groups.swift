@@ -87,6 +87,91 @@ struct LayoutCheck {
             app.sendEvent(press)
             settle()
         }
+        func menu(_ title:String,_ x:CGFloat,_ y:CGFloat,right:Bool = false) {
+            let center = NotificationCenter.default
+            let observer = center.addObserver(forName:NSMenu.didBeginTrackingNotification,object:nil,queue:.main) { event in
+                guard let menu = event.object as? NSMenu else { return }
+                DispatchQueue.main.async {
+                    let index = menu.indexOfItem(withTitle:title)
+                    menu.cancelTracking()
+                    if index >= 0 { menu.performActionForItem(at:index) }
+                }
+            }
+            if right {
+                mouse(.rightMouseDown,x,y)
+                mouse(.rightMouseUp,x,y)
+                settle()
+            } else { click(x,y) }
+            center.removeObserver(observer)
+        }
+        if CommandLine.arguments.contains("--controls") {
+            desk.edit(single) { $0.stage = .working }
+            desk.edit(sibling) { $0.stage = .paused }
+            settle(0.45)
+            func search(_ v:NSView) -> NSSearchField? {
+                if let field = v as? NSSearchField { return field }
+                return v.subviews.lazy.compactMap { search($0) }.first
+            }
+            try snapshot("controlsStart")
+            guard let field = search(view) else { print("失败 没有原生搜索框");exit(1) }
+            let short = field.bounds.width
+            check(short < 80 && field.currentEditor() == nil,"搜索默认短版且不抢焦点")
+            func focusSearch() {
+                let rect = field.convert(field.bounds,to:nil)
+                let x = rect.midX,y = view.bounds.height-rect.midY
+                app.postEvent(event(.leftMouseUp,x,y),atStart:true)
+                window.sendEvent(event(.leftMouseDown,x,y))
+                settle(0.4)
+            }
+            focusSearch()
+            check(abs(field.bounds.width-3*short) < 3 && field.currentEditor() != nil,"点击搜索框展开为三倍并获得焦点")
+            click(700,28)
+            settle(0.3)
+            check(field.currentEditor() == nil && abs(field.bounds.width-short) < 2,"未输入就点击外面也能收起")
+            focusSearch()
+            let editor = field.currentEditor() as! NSTextView
+            editor.insertText("确认",replacementRange:NSRange(location:NSNotFound,length:0))
+            settle()
+            try snapshot("controlsExpanded")
+            click(700,28)
+            check(field.currentEditor() == nil && field.stringValue == "确认" && field.bounds.width > short*2,"有内容时点击外部保留宽度并退出编辑")
+            key(0,"a")
+            check(field.stringValue == "确认","失焦后不接收按键")
+            focusSearch()
+            field.currentEditor()?.selectAll(nil)
+            key(51,"\u{7F}")
+            click(700,28)
+            settle(0.35)
+            check(field.stringValue.isEmpty && abs(field.bounds.width-short) < 2,"空内容失焦后缩回")
+            let box = field.convert(field.bounds,to:nil)
+            menu("处理中",box.maxX+44,28)
+            try snapshot("controlsFilter")
+            click(120,224)
+            check(desk.selection == single,"按处理中筛选后只显示符合状态的任务")
+            desk.selection = nil
+            settle()
+            click(48,68)
+            click(120,260)
+            check(desk.selection == group,"从处理中切回全部快捷标签")
+            desk.selection = nil
+            settle()
+            menu("搁置",box.maxX+44,28)
+            click(120,260)
+            check(desk.selection == sibling,"搁置筛选显示对应子任务")
+            desk.selection = nil
+            settle()
+            menu("全部状态",box.maxX+44,28)
+            menu("重命名",120,202,right:true)
+            check((window.firstResponder as? NSTextView)?.isFieldEditor == true,"主任务右键重命名")
+            key(53,"\u{1b}")
+            desk.updater.available = Release(tag_name:"v0.3.1",assets:[],body:nil)
+            desk.hasQuickDraft = { true }
+            settle()
+            try snapshot("controlsUpdate")
+            click(102,680)
+            check(desk.error.contains("草稿"),"设置旁直接进入更新，草稿未保存时停止并提示")
+            return
+        }
         if CommandLine.arguments.contains("--board") {
             settle(0.35)
             let center = NotificationCenter.default
@@ -108,7 +193,7 @@ struct LayoutCheck {
             desk.edit(single) { $0.comments = [Comment(text:"保留批注")]; $0.stage = .review }
             settle(0.4)
             try snapshot("boardInitial")
-            click(293,401)
+            menu("新增子任务",326,402)
             guard let input = window.firstResponder as? NSTextView,input.isFieldEditor else {
                 print("失败 独立任务没有新增入口");exit(1)
             }
@@ -118,7 +203,7 @@ struct LayoutCheck {
             let family = desk.book.items.filter { $0.captureID == single }
             check(family.count == 2 && family.allSatisfy { $0.isSubtask == true && $0.captureTitle == "确认时间" },"独立任务变成主任务")
             check(family[0].comments?.count == 1 && family[0].stage == .review && family[1].stage == .inbox,"原任务状态批注保留，新项独立待办")
-            click(257,402)
+            click(232,402)
             guard let title = window.firstResponder as? NSTextView,title.isFieldEditor else {
                 print("失败 无法编辑主标题");exit(1)
             }
@@ -189,7 +274,7 @@ struct LayoutCheck {
             settle(0.4)
             click(120,204)
             try snapshot("subtaskHeader")
-            click(290,204)
+            menu("新增子任务",120,204,right:true)
             try snapshot("subtaskInput")
             guard let input = window.firstResponder as? NSTextView, input.isFieldEditor else {
                 print("失败 加号没有唤起输入框");exit(1)
@@ -209,14 +294,14 @@ struct LayoutCheck {
             click(120,428)
             check(desk.selection == child.id,"保存后自动展开并可点进新子任务")
             try snapshot("subtaskSidebar")
-            click(325,148)
+            menu("新增子任务",120,148,right:true)
             guard let second = window.firstResponder as? NSTextView, second.isFieldEditor else {
                 print("失败 详情侧栏未唤起输入框");exit(1)
             }
             second.insertText("取消测试",replacementRange:NSRange(location:NSNotFound,length:0))
             key(53,"\u{1b}")
             check(desk.book.items.count == book.items.count+1 && desk.selection == child.id,"侧栏取消不创建、不切换详情")
-            click(325,148)
+            menu("新增子任务",120,148,right:true)
             guard let next = window.firstResponder as? NSTextView, next.isFieldEditor else {
                 print("失败 取消后无法重新输入");exit(1)
             }
@@ -235,7 +320,7 @@ struct LayoutCheck {
             window.setContentSize(NSSize(width:928,height:704))
             settle()
             try snapshot("subtaskNarrow")
-            click(832,202)
+            menu("新增子任务",720,202,right:true)
             guard let thought = window.firstResponder as? NSTextView, thought.isFieldEditor else {
                 print("失败 窄窗口没有唤起输入框");exit(1)
             }
@@ -252,7 +337,7 @@ struct LayoutCheck {
                 }
             }
             settle()
-            click(246,202)
+            menu("新增子任务",120,202,right:true)
             guard let long = window.firstResponder as? NSTextView, long.isFieldEditor else {
                 print("失败 长组没有唤起输入框");exit(1)
             }
