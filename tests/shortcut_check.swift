@@ -3,7 +3,7 @@ import Carbon
 
 @main
 struct ShortcutCheck {
-    @MainActor static func main() {
+    @MainActor static func main() throws {
         _ = NSApplication.shared
         let domain = "test.workbench." + UUID().uuidString
         let preferences = UserDefaults(suiteName:domain)!
@@ -75,5 +75,71 @@ struct ShortcutCheck {
         other.stop()
         reopened.stop()
         print("通过 未设置时停用、释放快捷键及重开保持停用")
+        try checkWindows()
+        print("快捷键自测完成")
+    }
+
+    @MainActor static func checkWindows() throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        app.finishLaunching()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let desk = try Desk(storage:Storage(directory:folder),sorter:{ _,_ in Arrangement() })
+        let selected = UUID()
+        desk.update { $0.items = [Item(id:selected,original:"测试事项",text:"测试事项",stage:.inbox)] }
+        desk.selection = selected
+        let windows = Windows(store:desk)
+        let panel = windows.panel, inbox = windows.inbox
+        let other = NSWindow(contentRect:NSRect(x:0,y:0,width:160,height:96),styleMask:.titled,backing:.buffered,defer:false)
+        windows.enableShortcuts()
+        defer { desk.shortcuts.stop(); panel.orderOut(nil); inbox.orderOut(nil); other.orderOut(nil) }
+        func check(_ ok:@autoclosure () -> Bool,_ message:String) {
+            // 等待 AppKit 完成窗口交接，避免在同一轮事件里连续切换焦点。
+            let earliest = Date().addingTimeInterval(0.05)
+            let end = Date().addingTimeInterval(2)
+            repeat {
+                if let event = app.nextEvent(matching:.any,until:Date().addingTimeInterval(0.03),inMode:.default,dequeue:true) {
+                    app.sendEvent(event)
+                }
+            } while Date() < earliest || (!ok() && Date() < end)
+            if !ok() {
+                print("失败",message,"应用活跃",app.isActive,"收件箱",inbox.isVisible,inbox.isKeyWindow,"随手记",panel.isVisible,panel.isKeyWindow)
+                exit(1)
+            }
+            print("通过",message)
+        }
+        let quick = desk.shortcuts.onQuick, box = desk.shortcuts.onInbox
+        app.activate()
+        box()
+        check(app.isActive && inbox.isKeyWindow,"快捷键唤起收件箱")
+        quick()
+        check(panel.isKeyWindow && panel.firstResponder === windows.input,"从收件箱唤起随手记并聚焦")
+        windows.input.string = "未提交草稿"
+        quick()
+        check(!panel.isVisible && windows.input.string == "未提交草稿" && desk.book.items.count == 1,"再次按键收起随手记，草稿不提交也不清空")
+        quick()
+        check(panel.isKeyWindow && windows.input.string == "未提交草稿","重唤随手记恢复草稿")
+        other.makeKeyAndOrderFront(nil)
+        check(panel.isVisible && !panel.isKeyWindow,"随手记可见但失焦")
+        quick()
+        check(panel.isKeyWindow && panel.firstResponder === windows.input,"失焦后按键重新聚焦随手记")
+        box()
+        check(inbox.isKeyWindow && !panel.isVisible,"随手记切回收件箱")
+        other.makeKeyAndOrderFront(nil)
+        check(inbox.isVisible && !inbox.isKeyWindow,"收件箱可见但失焦")
+        box()
+        check(inbox.isKeyWindow,"失焦后按键聚焦收件箱")
+        box()
+        check(!inbox.isVisible,"再次按键收起收件箱")
+        box()
+        check(inbox.isKeyWindow && desk.selection == selected,"重唤收件箱保留详情")
+        windows.showInbox()
+        check(inbox.isKeyWindow,"菜单栏和重新打开应用仍可直接唤起")
+        other.makeKeyAndOrderFront(nil)
+        inbox.miniaturize(nil)
+        check(inbox.isMiniaturized,"收件箱已进入最小化状态")
+        box()
+        check(inbox.isKeyWindow && !inbox.isMiniaturized,"快捷键恢复最小化的收件箱")
     }
 }

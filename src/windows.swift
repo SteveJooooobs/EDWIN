@@ -167,10 +167,15 @@ final class Windows: NSObject, NSTextViewDelegate {
 
     func enableShortcuts() {
         store.shortcuts.onQuick = { [weak self] in
-            guard let self, !self.panel.isKeyWindow else { return }
-            self.quick()
+            guard let self else { return }
+            if panel.isKeyWindow { hide() }
+            else { quick() }
         }
-        store.shortcuts.onInbox = { [weak self] in self?.showInbox() }
+        store.shortcuts.onInbox = { [weak self] in
+            guard let self else { return }
+            if inbox.isKeyWindow { inbox.orderOut(nil) }
+            else { showInbox() }
+        }
         if let warning = store.shortcuts.start() { store.error = warning }
     }
 

@@ -8,8 +8,17 @@ fi
 flags=(-sdk "$sdk" -target "$(uname -m)-apple-macos14.0")
 mkdir -p .build
 if [[ "${1:-}" == --shortcuts ]]; then
-    swiftc "${flags[@]}" src/shortcuts.swift tests/shortcut_check.swift -o .build/check-shortcuts
-    .build/check-shortcuts
+    # 通过启动服务运行独立应用，保证测试窗口能真正获得键盘焦点。
+    app="$PWD/.build/ShortcutCheck.app"
+    mkdir -p "$app/Contents/MacOS"
+    swiftc "${flags[@]}" src/*.swift tests/shortcut_check.swift -o "$app/Contents/MacOS/ShortcutCheck"
+    sed "s/local.personal.Workbench/local.edwin.shortcuts/;s/@VERSION@/$(cat VERSION)/g;s/EDWIN/ShortcutCheck/g" deploy/Info.plist > "$app/Contents/Info.plist"
+    codesign --force --sign - "$app"
+    result="$PWD/.build/shortcuts.log"
+    : > "$result"
+    open -n -W --stdout "$result" --stderr "$result" "$app"
+    tail -n 40 "$result"
+    grep -qx '快捷键自测完成' "$result"
     exit
 fi
 if [[ "${1:-}" == --controls || "${1:-}" == --board || "${1:-}" == --subtask || "${1:-}" == --groups || "${1:-}" == --trash || "${1:-}" == --pins || "${1:-}" == --layout || "${1:-}" == --scroll || "${1:-}" == --project ]]; then

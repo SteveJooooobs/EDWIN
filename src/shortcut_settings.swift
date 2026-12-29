@@ -19,9 +19,9 @@ struct ShortcutSettings: View {
     var body:some View {
         let issue = draft.problem(system:system) ?? failure
         VStack(alignment:.leading,spacing:24) {
-            row("唤起随手记",\.quick)
+            row("唤起或收起随手记",\.quick)
             Divider()
-            row("唤起收件箱",\.inbox)
+            row("唤起或收起收件箱",\.inbox)
             if let issue {
                 Label(issue,systemImage:"exclamationmark.triangle").foregroundStyle(.red)
                     .fixedSize(horizontal:false,vertical:true)
