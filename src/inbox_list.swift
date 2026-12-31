@@ -160,7 +160,7 @@ struct InboxList {
 }
 
 struct BoardDrag {
-    static let stretchRatio:CGFloat = 0.13
+    static let stretchRatio:CGFloat = 0.17
     let batch:InboxBatch
     let source:Kind
     let start:CGRect
@@ -173,12 +173,18 @@ struct BoardDrag {
     var target:Kind? { dock == source ? nil : dock }
     private(set) var released = false
     var neighborOffset:CGSize {
-        guard lane == nil && !released else { return .zero }
-        return CGSize(width:-pull.width * 0.70 / 8,height:-pull.height * 0.70 / 8)
+        guard lane == nil && pull != .zero else { return .zero }
+        let body = bodyFrame
+        return CGSize(width:(body.minX-start.minX)/8,height:(body.minY-start.minY)/8)
     }
 
     var bodyFrame:CGRect {
-        guard let lane else { return frame.offsetBy(dx:pull.width*0.30,dy:pull.height*0.30) }
+        guard let lane else {
+            // 起步时磁力最强，接近脱开点时逐渐放松。
+            let progress = hypot(pull.width,pull.height) / max(1,start.width * Self.stretchRatio)
+            let resistance = 0.62 - 0.16 * progress * progress
+            return frame.offsetBy(dx:pull.width*resistance,dy:pull.height*resistance)
+        }
         let width = lane.width - 32
         let wall = edge == .right ? lane.maxX-width : lane.minX
         return CGRect(x:wall-pull.width,y:frame.minY+pull.height*0.40,width:width,height:frame.height)
@@ -237,7 +243,7 @@ struct BoardDrag {
             let bound = min(limit,(column.width-32)*Self.stretchRatio)
             entryY = min(frame.midY+bound,max(frame.midY-bound,entryY))
             let dy = entryY-frame.midY
-            let extensionX = 1.3 * max(8,16 + direction*(column.midX-frame.midX)*0.38)
+            let extensionX = 1.3 * max(8,16 + direction*(column.midX-frame.midX)*0.22)
             let factor = bound / max(bound,hypot(extensionX,dy))
             pull = CGSize(width:direction*extensionX*factor,height:dy*factor)
         } else if !released {

@@ -126,18 +126,20 @@ struct InboxCheck {
         var drag = BoardDrag(batch:board.days(for:.task)[0].batches[0],source:.task,start:start,frame:start)
         func pull(_ dx:CGFloat,_ dy:CGFloat = 0,_ reduced:Bool = false) {
             drag.move(CGSize(width:dx,height:dy),in:area,reduced:reduced)
-            precondition(hypot(drag.pull.width,drag.pull.height) <= 37.441)
+            precondition(hypot(drag.pull.width,drag.pull.height) <= start.width * BoardDrag.stretchRatio + 0.001)
         }
-        pull(24)
-        precondition(abs(drag.bodyFrame.minX - start.minX - 16.8) < 0.01,"阻力阶段移动七成")
-        precondition(drag.pull.width < 0 && drag.frame.height == 160)
-        precondition(abs(drag.neighborOffset.width - 2.1) < 0.01)
+        pull(32)
+        let offset = drag.bodyFrame.minX - start.minX
+        guard (13...15).contains(offset) else { print("失败 拉动 32 点应只移动约 14 点，实际",offset);exit(1) }
+        precondition(abs(drag.neighborOffset.width*8 - offset) < 0.01)
         pull(0,-26)
-        precondition(abs(drag.neighborOffset.height + 2.275) < 0.01)
+        precondition(abs(drag.neighborOffset.height*8 - (drag.bodyFrame.minY-start.minY)) < 0.01)
         precondition(drag.pull.height > 0)
-        pull(37)
-        precondition(drag.pull.width == -37)
-        pull(38)
+        pull(48)
+        let gap = drag.frame.minX - drag.bodyFrame.minX
+        precondition(gap > 21 && !drag.released,"脱开前积累足够的回弹距离")
+        print("拉动 32 点时移动",offset,"脱开前相差",gap)
+        pull(49)
         precondition(drag.pull == .zero)
         precondition(drag.neighborOffset == .zero && drag.bodyFrame == drag.frame)
         pull(36)

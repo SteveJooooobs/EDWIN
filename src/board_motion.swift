@@ -135,7 +135,7 @@ final class BoardMotion: ObservableObject {
             hover = nil
             if reduced { clear(); return }
             returning = true
-            withAnimation(.spring(response:0.28,dampingFraction:0.76)) {
+            withAnimation(.spring(response:0.25,dampingFraction:0.62)) {
                 drag = BoardDrag(batch:current.batch,source:current.source,start:current.start,frame:current.start,child:current.child)
             } completion: { [weak self] in
                 if self?.returning == true { self?.clear() }
@@ -161,7 +161,7 @@ final class BoardMotion: ObservableObject {
 extension View {
     func followingCard(_ offset:CGSize) -> some View {
         self.offset(offset)
-            .animation(offset == .zero ? .spring(response:0.22,dampingFraction:0.70) : nil,value:offset == .zero)
+            .animation(offset == .zero ? .spring(response:0.20,dampingFraction:0.56) : nil,value:offset == .zero)
     }
 }
 
@@ -217,7 +217,7 @@ struct DragPreview: View {
 
     var body:some View {
         let frame = drag.bodyFrame
-        let spring:Animation? = reduced ? nil : .spring(response:0.24,dampingFraction:0.72)
+        let spring:Animation? = reduced ? nil : .spring(response:0.20,dampingFraction:0.53)
         content
             .frame(width:frame.width)
             .fixedSize(horizontal:false,vertical:true)
