@@ -7,21 +7,24 @@ if [[ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]]; then
 fi
 flags=(-sdk "$sdk" -target "$(uname -m)-apple-macos14.0")
 mkdir -p .build
-if [[ "${1:-}" == --shortcuts ]]; then
+if [[ "${1:-}" == --shortcuts || "${1:-}" == --trash ]]; then
     # 通过启动服务运行独立应用，保证测试窗口能真正获得键盘焦点。
-    app="$PWD/.build/ShortcutCheck.app"
+    name=ShortcutCheck
+    source=shortcut_check
+    if [[ "$1" == --trash ]]; then name=TrashCheck; source=trash; fi
+    app="$PWD/.build/$name.app"
     mkdir -p "$app/Contents/MacOS"
-    swiftc "${flags[@]}" src/*.swift tests/shortcut_check.swift -o "$app/Contents/MacOS/ShortcutCheck"
-    sed "s/local.personal.Workbench/local.edwin.shortcuts/;s/@VERSION@/$(cat VERSION)/g;s/EDWIN/ShortcutCheck/g" deploy/Info.plist > "$app/Contents/Info.plist"
+    swiftc "${flags[@]}" src/*.swift "tests/$source.swift" -o "$app/Contents/MacOS/$name"
+    sed "s/local.personal.Workbench/local.edwin.${1#--}/;s/@VERSION@/$(cat VERSION)/g;s/EDWIN/$name/g" deploy/Info.plist > "$app/Contents/Info.plist"
     codesign --force --sign - "$app"
-    result="$PWD/.build/shortcuts.log"
+    result="$PWD/.build/${1#--}.log"
     : > "$result"
     open -n -W --stdout "$result" --stderr "$result" "$app"
     tail -n 40 "$result"
-    grep -qx '快捷键自测完成' "$result"
+    grep -qx ".*自测完成" "$result"
     exit
 fi
-if [[ "${1:-}" == --controls || "${1:-}" == --board || "${1:-}" == --subtask || "${1:-}" == --groups || "${1:-}" == --trash || "${1:-}" == --pins || "${1:-}" == --layout || "${1:-}" == --scroll || "${1:-}" == --project ]]; then
+if [[ "${1:-}" == --controls || "${1:-}" == --board || "${1:-}" == --subtask || "${1:-}" == --groups || "${1:-}" == --pins || "${1:-}" == --layout || "${1:-}" == --scroll || "${1:-}" == --project ]]; then
     scope="${1#--}"
     source="$scope"
     if [[ "$scope" == controls || "$scope" == board || "$scope" == subtask || "$scope" == layout || "$scope" == scroll || "$scope" == project ]]; then source=groups; fi

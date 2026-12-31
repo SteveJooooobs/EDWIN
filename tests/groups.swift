@@ -164,6 +164,29 @@ struct LayoutCheck {
             menu("重命名",120,202,right:true)
             check((window.firstResponder as? NSTextView)?.isFieldEditor == true,"主任务右键重命名")
             key(53,"\u{1b}")
+            menu("删除",120,202,right:true)
+            check(window.attachedSheet != nil && desk.book.trash.isEmpty,"主任务右键删除先确认")
+            func answer(_ title:String) {
+                func buttons(_ view:NSView) -> [NSButton] {
+                    if let button = view as? NSButton { return [button] }
+                    return view.subviews.flatMap { buttons($0) }
+                }
+                guard let panel = window.attachedSheet,let content = panel.contentView,
+                      let button = buttons(content).first(where:{ $0.title == title }) else { print("没有确认按钮",title);exit(1) }
+                button.performClick(nil)
+                settle(0.4)
+            }
+            answer("取消")
+            check(desk.book.trash.isEmpty && window.attachedSheet == nil,"取消整组删除")
+            menu("搁置",box.maxX+44,28)
+            menu("删除",120,202,right:true)
+            check(desk.pendingTrash?.ids == [group,sibling],"筛选后仍提示整组范围")
+            answer("移到回收站")
+            let saved = try storage.load()
+            check(Set(saved.trash.map(\.id)) == [group,sibling],"仅目标组全部移入回收站")
+            desk.restore(group)
+            desk.restore(sibling)
+            settle()
             desk.updater.available = Release(tag_name:"v0.3.1",assets:[],body:nil)
             desk.hasQuickDraft = { true }
             settle()
@@ -186,14 +209,14 @@ struct LayoutCheck {
                     }
                 }
             }
-            click(326,402)
+            click(318,402)
             center.removeObserver(observer)
             try snapshot("boardStatus")
             check(desk.book.items.first { $0.id == single }?.stage == .working,"独立任务三点菜单切换处理中")
             desk.edit(single) { $0.comments = [Comment(text:"保留批注")]; $0.stage = .review }
             settle(0.4)
             try snapshot("boardInitial")
-            menu("新增子任务",326,402)
+            menu("新增子任务",318,402)
             guard let input = window.firstResponder as? NSTextView,input.isFieldEditor else {
                 print("失败 独立任务没有新增入口");exit(1)
             }
@@ -253,7 +276,11 @@ struct LayoutCheck {
             desk.edit(other) { $0.date = Date() }
             settle()
             mouse(.leftMouseDown,120,262)
+            mouse(.leftMouseDragged,152,262)
+            settle(0.25)
+            try snapshot("boardTension")
             mouse(.leftMouseDragged,170,262)
+            settle(0.32)
             try snapshot("boardChild")
             mouse(.leftMouseDragged,810,204)
             settle(0.95)

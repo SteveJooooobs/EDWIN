@@ -59,6 +59,24 @@ final class BoardMotion: ObservableObject {
     @Published var hover:MergeHover?
     var frames:[MergeTarget:CGRect] = [:]
 
+    private var neighbors = Set<MergeTarget>()
+
+    // 只取同栏上下紧邻的卡片，按原位置计算，避免跟随动画改变命中区域。
+    private func findNeighbors(of start:CGRect,in kind:Kind) {
+        let cards = frames.filter { $0.key.kind == kind }
+        let expanded = Set(cards.keys.filter { $0.child != nil }.map(\.id))
+        let visible = cards.filter { $0.key.child != nil || !expanded.contains($0.key.id) }
+        let above = visible.filter { $0.value.maxY <= start.minY && start.minY-$0.value.maxY <= 64 }
+        let below = visible.filter { $0.value.minY >= start.maxY && $0.value.minY-start.maxY <= 64 }
+        neighbors = Set([above.max { $0.value.maxY < $1.value.maxY }?.key,
+                         below.min { $0.value.minY < $1.value.minY }?.key].compactMap { $0 })
+    }
+
+    func offset(for key:MergeTarget) -> CGSize {
+        guard neighbors.contains(key),let drag else { return .zero }
+        return drag.neighborOffset
+    }
+
     private func target(at point:CGPoint,excluding source:UUID) -> MergeTarget? {
         guard point.y >= 40,point.y < size.height else { return nil }
         return frames.first { $0.key.child == nil && $0.key.id != source && $0.value.contains(point) }?.key
@@ -76,6 +94,7 @@ final class BoardMotion: ObservableObject {
             }
             let child = batch.tasks.first { $0.id == hit?.key.child }
             let start = hit?.value ?? frame
+            findNeighbors(of:start,in:kind)
             lifted = child.map(liftChild) ?? content
             drag = BoardDrag(batch:batch,source:kind,start:start,frame:start,child:child?.id,grabY:value.startLocation.y-start.minY)
         }
@@ -139,6 +158,13 @@ final class BoardMotion: ObservableObject {
     }
 }
 
+extension View {
+    func followingCard(_ offset:CGSize) -> some View {
+        self.offset(offset)
+            .animation(offset == .zero ? .spring(response:0.22,dampingFraction:0.70) : nil,value:offset == .zero)
+    }
+}
+
 struct MovableBatch<Content:View>: View {
     let batch:InboxBatch
     let kind:Kind
@@ -157,6 +183,7 @@ struct MovableBatch<Content:View>: View {
             content
         } else {
             content
+                .followingCard(motion.offset(for:key))
                 .background {
                     if !batch.tasks.contains(where:{ $0.stage == .sorting }) { BoardFrames.region(batch.id,kind:kind) }
                 }
@@ -183,43 +210,6 @@ struct MovableBatch<Content:View>: View {
     }
 }
 
-// 静止时保留左侧圆肩。拖动时只改变外轮廓，文字保持原字号。
-struct NoteOutline:Shape {
-    var pull = CGSize.zero
-    var right:CGFloat = 0
-    var animatableData:AnimatablePair<CGSize.AnimatableData,CGFloat> {
-        get { AnimatablePair(pull.animatableData,right) }
-        set { pull.animatableData = newValue.first; right = newValue.second }
-    }
-
-    func path(in rect:CGRect) -> Path {
-        let w = rect.width, h = rect.height
-        let tension = min(1,hypot(pull.width,pull.height)/max(1,w*BoardDrag.stretchRatio))
-        var path = Path()
-        // 从右上沿顺时针绘制，两端共享曲线，反向时交换圆肩和短圆角。
-        for trailing in [true,false] {
-            let weight = trailing ? right : 1-right
-            let radius = min(16,h*0.30)
-            let inset = radius + (min(32,h*0.44) - radius + 6*tension)*weight
-            let tip = (trailing ? pull.width : -pull.width)*weight
-            let y = h/2 + (trailing ? 1 : -1)*max(-h*0.3,min(h*0.3,pull.height))*weight
-            let half = (h/2-radius)*(1-weight) + max(h/2-40,h*(0.16-0.08*tension))*weight
-            let top = max(6,y-half), bottom = min(h-6,y+half)
-            let shoulder = inset*(0.44+0.23*weight)
-            let bend = 0.45+0.22*weight
-            func point(_ x:CGFloat,_ y:CGFloat) -> CGPoint {
-                trailing ? CGPoint(x:rect.maxX-x,y:rect.minY+y) : CGPoint(x:rect.minX+x,y:rect.maxY-y)
-            }
-            if trailing { path.move(to:point(inset,0)) } else { path.addLine(to:point(inset,0)) }
-            path.addCurve(to:point(-tip,top),control1:point(shoulder,0),control2:point(-tip,top*bend))
-            path.addLine(to:point(-tip,bottom))
-            path.addCurve(to:point(inset,h),control1:point(-tip,h-(h-bottom)*bend),control2:point(shoulder,h))
-        }
-        path.closeSubpath()
-        return path
-    }
-}
-
 struct DragPreview: View {
     let drag:BoardDrag
     let content:AnyView
@@ -227,26 +217,16 @@ struct DragPreview: View {
 
     var body:some View {
         let frame = drag.bodyFrame
-        let pinned = drag.lane != nil
-        let grouped = drag.batch.showsHeader && drag.child == nil
-        let stretch = CGSize(width:pinned ? drag.pull.width : min(6,drag.pull.width*0.60),
-                             height:drag.pull.height*0.60)
-        let outline = NoteOutline(pull:stretch,right:pinned && drag.edge == .right ? 1 : 0)
-        let spring:Animation? = reduced ? nil : .interactiveSpring(response:0.20,dampingFraction:0.79)
+        let spring:Animation? = reduced ? nil : .spring(response:0.24,dampingFraction:0.72)
         content
-            .padding(.horizontal,grouped ? 16 : 0)
-            .padding(.vertical,grouped ? 8 : 0)
             .frame(width:frame.width)
             .fixedSize(horizontal:false,vertical:true)
-            .background(Color(nsColor:.windowBackgroundColor),in:NoteOutline())
-            .clipShape(outline)
-            .background(Color.primary.opacity(grouped ? 0 : 0.045),in:outline)
-            .background(Color(nsColor:.windowBackgroundColor),in:outline)
             .compositingGroup()
             .shadow(color:.black.opacity(0.10),radius:4,y:2)
+            // 只弹动卡片与鼠标之间的差值，松脱后仍直接跟手。
             .offset(x:frame.midX-drag.frame.midX,y:frame.midY-drag.frame.midY)
+            .animation(spring,value:drag.released)
             .animation(spring,value:drag.dock)
-            .animation(spring,value:drag.pull)
             .position(x:drag.frame.midX,y:drag.frame.midY)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

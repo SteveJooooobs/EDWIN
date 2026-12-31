@@ -171,8 +171,14 @@ struct BoardDrag {
     private(set) var departed = false
     private(set) var lane:CGRect?
     var target:Kind? { dock == source ? nil : dock }
+    private(set) var released = false
+    var neighborOffset:CGSize {
+        guard lane == nil && !released else { return .zero }
+        return CGSize(width:-pull.width * 0.70 / 8,height:-pull.height * 0.70 / 8)
+    }
+
     var bodyFrame:CGRect {
-        guard let lane else { return frame.offsetBy(dx:pull.width*0.40,dy:pull.height*0.40) }
+        guard let lane else { return frame.offsetBy(dx:pull.width*0.30,dy:pull.height*0.30) }
         let width = lane.width - 32
         let wall = edge == .right ? lane.maxX-width : lane.minX
         return CGRect(x:wall-pull.width,y:frame.minY+pull.height*0.40,width:width,height:frame.height)
@@ -220,6 +226,10 @@ struct BoardDrag {
         pull = .zero
         guard !reduced else { return }
         let limit = start.width * Self.stretchRatio
+        // 脱开和回吸使用不同的距离，避免在临界点反复跳动。
+        let distance = hypot(delta.width,delta.height)
+        if distance > limit { released = true }
+        else if distance < limit*0.6 { released = false }
         if let dock {
             let column = Self.column(dock,size:size)
             lane = column
@@ -230,7 +240,7 @@ struct BoardDrag {
             let extensionX = 1.3 * max(8,16 + direction*(column.midX-frame.midX)*0.38)
             let factor = bound / max(bound,hypot(extensionX,dy))
             pull = CGSize(width:direction*extensionX*factor,height:dy*factor)
-        } else if hypot(delta.width,delta.height) <= limit {
+        } else if !released {
             pull = CGSize(width:-delta.width,height:-delta.height)
         }
     }

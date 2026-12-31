@@ -233,6 +233,12 @@ struct Inbox: View {
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in now = Date() }
         .sheet(isPresented:$trash) { TrashView(desk:desk) }
         .sheet(isPresented:$settings) { SettingsView(desk:desk) }
+        .alert(desk.pendingTrash?.title ?? "",isPresented:Binding(get:{ desk.pendingTrash != nil },set:{ if !$0 { desk.pendingTrash = nil } }),presenting:desk.pendingTrash) { request in
+            Button("取消",role:.cancel) {}
+            Button("移到回收站",role:.destructive) { desk.moveToTrash(request.ids) }
+        } message: { _ in
+            Text("移入后可以从回收站恢复。")
+        }
         .alert(Product.name,isPresented:Binding(get:{ !desk.error.isEmpty },set:{ if !$0 { desk.error = "" } })) { Button("好") {} } message: { Text(desk.error) }
     }
 
@@ -544,6 +550,10 @@ private struct InboxColumn: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(batch.original,forType:.string)
             }
+            if batch.showsHeader {
+                Divider()
+                Button("删除",role:.destructive) { desk.requestGroupTrash(batch) }
+            }
         }
     }
 
@@ -578,6 +588,7 @@ private struct InboxColumn: View {
                 .font(.headline).padding(.leading,16).padding(.trailing,8)
                 .frame(width:(geo.size.width-16)*2/3,height:32)
                 .background(Color.primary.opacity(0.08).gradient,in:Capsule())
+                .background(Color(nsColor:.windowBackgroundColor),in:Capsule())
                 .overlay(Capsule().strokeBorder(.primary.opacity(0.08)).allowsHitTesting(false))
                 Spacer(minLength:0)
                 Button(action:toggle) {
@@ -653,6 +664,7 @@ private struct InboxColumn: View {
 
     private func childCard(_ item:Item,batch:InboxBatch) -> some View {
         card(item,heading:item.heading)
+            .followingCard(motion.offset(for:MergeTarget(id:batch.id,kind:kind,child:item.id)))
             .background(BoardFrames.region(batch.id,kind:kind,child:item.id))
             .opacity(motion.drag?.child == item.id ? 0 : 1)
             .contextMenu {
@@ -696,15 +708,16 @@ private struct InboxColumn: View {
                     }))
                 }.disabled(item.stage == .sorting)
                 Divider()
-                Button("移到回收站",role:.destructive) { desk.moveToTrash(item.id) }
+                Button("移到回收站",role:.destructive) { desk.requestTrash(item) }
             } label: {
                 Image(systemName:"ellipsis").frame(width:24,height:24).contentShape(Rectangle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
                 .help("更多操作").accessibilityLabel("更多操作").accessibilityValue(item.category.rawValue)
         }
-        .frame(height:72).padding(.trailing,8)
+        .frame(height:72).padding(.trailing,16)
         .padding(.leading,24)
-        .background(active ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.045),in:NoteOutline())
+        .background(active ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.045),in:Capsule())
+        .background(Color(nsColor:.windowBackgroundColor),in:Capsule())
     }
 
     private func fadingLine(_ text:String,width:CGFloat) -> some View {
@@ -936,7 +949,7 @@ struct Detail: View {
                 Button("刷新项目与会话") { desk.refresh() }.disabled(desk.refreshing)
                 Divider()
             }
-            Button("移到回收站",role:.destructive) { desk.moveToTrash(item.id) }
+            Button("移到回收站",role:.destructive) { desk.requestTrash(item) }
         }
         .sheet(isPresented:$preview,onDismiss:{ selectedComments.removeAll() }) {
             PreviewView(desk:desk,item:item,session:selected,bodyText:desk.book.prompt(item,selected:selectedComments))

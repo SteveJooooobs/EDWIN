@@ -98,7 +98,7 @@ struct PinCheck {
         check(sections().pinned.last?.id == older && sections(filter:.done).pinned.first?.id == older,"手动置顶优先于已完成折叠")
         desk.edit(older) { $0.pinnedAt = nil }
         check(sections().finished.map(\.id) == [older],"已完成事项取消置顶后恢复折叠")
-        desk.moveToTrash(child)
+        desk.moveToTrash([child])
         check(sections().pinned.isEmpty && sections().days.first?.count == 1,"移至回收站后不再占位置")
         desk.restore(child)
         desk.update { $0.moveBatch(latest,to:.idea) }

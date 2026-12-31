@@ -11,6 +11,11 @@ final class Desk: ObservableObject {
     @Published private(set) var catalog = Catalog()
     @Published private(set) var activities: [UUID:DispatchActivity] = [:]
     @Published var selection: UUID?
+    struct TrashRequest {
+        let title:String
+        let ids:Set<UUID>
+    }
+    @Published var pendingTrash:TrashRequest?
     @Published var error = ""
     @Published var refreshing = false
     let connections = Connections()
@@ -97,9 +102,24 @@ final class Desk: ObservableObject {
         return true
     }
 
-    func moveToTrash(_ id:UUID) {
-        guard edit(id,{ $0.deletedAt = Date() }) else { return }
-        if selection == id { selection = nil }
+    func requestTrash(_ item:Item) {
+        pendingTrash = TrashRequest(title:"删除「\(item.cardHeading)」？",ids:[item.id])
+    }
+
+    func requestGroupTrash(_ batch:InboxBatch) {
+        // 视图可能只显示部分成员，确认框与实际删除共用同一组编号。
+        let ids = Set(book.items.filter { $0.deletedAt == nil && ($0.captureID ?? $0.id) == batch.id }.map(\.id))
+        pendingTrash = TrashRequest(title:"删除主任务「\(batch.heading)」及全部 \(ids.count) 项子任务？",ids:ids)
+    }
+
+    func moveToTrash(_ ids:Set<UUID>) {
+        let now = Date()
+        guard update({ book in
+            for i in book.items.indices where ids.contains(book.items[i].id) && book.items[i].deletedAt == nil {
+                book.items[i].deletedAt = now
+            }
+        }) else { return }
+        if let selection,ids.contains(selection) { self.selection = nil }
     }
 
     func restore(_ id:UUID) {

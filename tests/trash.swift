@@ -2,7 +2,13 @@ import SwiftUI
 
 @main
 struct TrashCheck {
-    @MainActor static func main() throws {
+    @MainActor static func main() {
+        do { try run() }
+        catch { print("回收站自测失败",error); exit(1) }
+        print("回收站自测完成")
+    }
+
+    @MainActor static func run() throws {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         app.finishLaunching()
@@ -32,9 +38,9 @@ struct TrashCheck {
         try storage.save(book)
         let initial = try Desk(storage:storage,sorter:{ _,_ in Arrangement() })
         initial.selection = group
-        initial.moveToTrash(group)
-        initial.moveToTrash(idea)
-        initial.moveToTrash(thought)
+        initial.moveToTrash([group])
+        initial.moveToTrash([idea])
+        initial.moveToTrash([thought])
         let desk = try Desk(storage:storage,sorter:{ _,_ in Arrangement() })
         let removed = desk.book.trash
         check(initial.selection == nil && removed.map(\.id) == [thought,idea,group] && Set(removed.map(\.category)) == Set(Kind.allCases),"三类事项移入、关闭所选详情、重启及倒序")
@@ -45,7 +51,7 @@ struct TrashCheck {
         desk.restore(group)
         let restored = try storage.load().items.first { $0.id == group }
         check(restored?.category == .task && restored?.stage == .done && restored?.completedAt == completed && restored?.customTitle == "访谈纪要" && restored?.comments?.first?.text == "保留批注" && restored?.history.last?.result == "已整理","恢复保留已完成时间、分类、标题、批注和交接")
-        desk.moveToTrash(group)
+        desk.moveToTrash([group])
         desk.update { $0.purge([sibling]) }
         check(desk.book.items.contains { $0.id == sibling },"永久删除跳过回收站外的编号")
         let window = InboxWindow(contentRect:NSRect(x:0,y:0,width:1056,height:704),styleMask:[.titled,.resizable],backing:.buffered,defer:false)
@@ -70,9 +76,14 @@ struct TrashCheck {
             NSColor.windowBackgroundColor.setFill()
             NSRect(x:0,y:0,width:bitmap.pixelsWide,height:bitmap.pixelsHigh).fill(using:.destinationOver)
             NSGraphicsContext.restoreGraphicsState()
-            try bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/" + name + ".png"))
+            try bitmap.representation(using:.png,properties:[:])!.write(to:Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent(name + ".png"))
         }
         func click(_ target:NSWindow,_ x:CGFloat,_ y:CGFloat) {
+            if !target.isKeyWindow {
+                app.activate()
+                target.makeKeyAndOrderFront(nil)
+                settle(0.15)
+            }
             for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
                 target.sendEvent(NSEvent.mouseEvent(with:type,location:CGPoint(x:x,y:target.contentView!.bounds.height-y),modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:target.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!)
             }
@@ -90,33 +101,33 @@ struct TrashCheck {
             if let button = node as? NSButton { return [button] }
             return node.subviews.flatMap { buttons($0) }
         }
-        func answer(_ title:String) {
-            guard let panel = bin.attachedSheet,let content = panel.contentView,
+        func answer(_ title:String,in host:NSWindow) {
+            guard let panel = host.attachedSheet,let content = panel.contentView,
                   let button = buttons(content).first(where:{ $0.title == title }) else {
-                print("未找到确认按钮",title,bin.attachedSheet.map { buttons($0.contentView!).map(\.title) } ?? [])
+                print("未找到确认按钮",title,host.attachedSheet.map { buttons($0.contentView!).map(\.title) } ?? [])
                 exit(1)
             }
             button.performClick(nil)
             settle()
             app.activate()
-            bin.makeKeyAndOrderFront(nil)
+            host.makeKeyAndOrderFront(nil)
             settle()
         }
-        answer("取消")
+        answer("取消",in:bin)
         check(desk.book.trash.count == 3,"取消单项永久删除")
         click(bin,570,100)
-        answer("永久删除")
+        answer("永久删除",in:bin)
         let afterOne = try storage.load()
         check(afterOne.items.count == 3 && !afterOne.items.contains { $0.id == group },"永久删除一项后重读数据库")
         click(bin,480,100)
         check(desk.book.trash.map(\.id) == [idea],"单击恢复")
-        desk.moveToTrash(thought)
+        desk.moveToTrash([thought])
         settle()
         click(bin,560,28)
-        answer("取消")
+        answer("取消",in:bin)
         check(desk.book.trash.count == 2,"取消清空")
         click(bin,560,28)
-        answer("全部永久删除")
+        answer("全部永久删除",in:bin)
         let saved = try storage.load()
         check(saved.items.map(\.id) == [sibling] && saved.trash.isEmpty,"清空只删除回收站中的两项")
         try snapshot(bin,"trashEmpty")
@@ -126,7 +137,7 @@ struct TrashCheck {
         window.makeKeyAndOrderFront(nil)
         desk.edit(sibling) { $0.stage = .done; $0.completionUnseen = nil }
         settle()
-        click(window,280,68)
+        click(window,310,68)
         try snapshot(window,"trashCompleted")
         let center = NotificationCenter.default
         let token = center.addObserver(forName:NSMenu.didBeginTrackingNotification,object:nil,queue:.main) { event in
@@ -137,7 +148,12 @@ struct TrashCheck {
                 if index >= 0 { menu.performActionForItem(at:index) }
             }
         }
-        click(window,661,244)
+        click(window,653,244)
+        check(window.attachedSheet != nil && desk.book.trash.isEmpty,"移到回收站前确认")
+        answer("取消",in:window)
+        check(desk.book.trash.isEmpty,"取消保留已完成任务")
+        click(window,653,244)
+        answer("移到回收站",in:window)
         center.removeObserver(token)
         check(desk.book.trash.map(\.id) == [sibling],"从已完成页三点菜单移入回收站")
         desk.restore(sibling)
